@@ -12,6 +12,7 @@
 - Separate measured telemetry from estimates and use `null` for unavailable values.
 - Sequential model loading and bounded inference concurrency are required defaults.
 - Preserve existing user changes. No force resets, destructive branch operations or publishing.
+- Do not add AI-tool branding, authorship markers, co-author trailers or generated-by attribution to repository content or Git commits; use the repository owner's configured Git identity.
 - Run Ruff, Mypy and Pytest before completing a phase.
 - Document actual commands, versions, hardware findings and blockers.
 
