@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import csv
 import hashlib
+import html
 import json
 import os
 import platform
@@ -366,8 +367,8 @@ def export_results(
     format: str,
     overwrite: bool = False,
 ) -> None:
-    if format not in {"json", "csv"}:
-        raise ValueError("export format must be json or csv")
+    if format not in {"json", "csv", "markdown"}:
+        raise ValueError("export format must be json, csv, or markdown")
     manifest = create_manifest(database, experiment_id)
     rows = _result_rows(database, experiment_id)
     if format == "json":
@@ -376,6 +377,58 @@ def export_results(
             json.dumps({"manifest": manifest, "results": rows}, indent=2),
             overwrite,
         )
+        return
+    if format == "markdown":
+        analysis = analysis_report(database, experiment_id).to_dict()
+        groups = cast(dict[str, dict[str, Any]], analysis["groups"])
+        lines = [
+            f"# Experiment report: {_markdown_cell(str(manifest['experiment']['name']))}",
+            "",
+            f"- Experiment ID: `{experiment_id}`",
+            f"- State: `{manifest['experiment']['state']}`",
+            f"- Dataset: `{manifest['dataset']['dataset_id']}@{manifest['dataset']['version']}`",
+            f"- Planned tasks: {manifest['execution']['planned_task_count']}",
+            "",
+            "## Accuracy by model, category, and strategy",
+            "",
+            "| Group | Meaning-preserving | Correct | Incorrect | Accuracy | "
+            "95% case-cluster interval | Coverage |",
+            "| --- | --- | ---: | ---: | ---: | --- | ---: |",
+        ]
+        for group, values in sorted(groups.items()):
+            interval = (
+                f"{values['accuracy_ci_lower']}–{values['accuracy_ci_upper']}"
+                if values["accuracy_ci_lower"] is not None
+                else "unavailable"
+            )
+            lines.append(
+                "| "
+                + " | ".join(
+                    (
+                        _markdown_cell(group),
+                        str(values["meaning_preserving"]),
+                        str(values["correct"]),
+                        str(values["incorrect"]),
+                        str(values["accuracy"]),
+                        interval,
+                        str(values["coverage"]),
+                    )
+                )
+                + " |"
+            )
+        lines.extend(
+            [
+                "",
+                "## Interpretation",
+                "",
+                "Accuracy excludes ambiguous, unparseable, unsupported, and failed tasks. "
+                "Intervals resample independent dataset cases; see the project statistical "
+                "methodology for denominators and comparison limitations.",
+                "",
+                f"Total persisted task rows: {len(rows)}.",
+            ]
+        )
+        _atomic_write(path, "\n".join(lines) + "\n", overwrite)
         return
     fields = [
         "task_id",
@@ -531,6 +584,10 @@ def _safe_csv_value(value: Any) -> Any:
     if isinstance(value, str) and value.startswith(("=", "+", "-", "@", "\t", "\r")):
         return f"'{value}"
     return value
+
+
+def _markdown_cell(value: str) -> str:
+    return html.escape(value, quote=True).replace("|", "&#124;").replace("\n", " ")
 
 
 def _safe_endpoint(value: str) -> str | None:

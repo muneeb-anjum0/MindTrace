@@ -15,6 +15,7 @@ class Settings(BaseSettings):
     llama_server_port: int = 8080
     host: str = "127.0.0.1"
     port: int = 8000
+    dashboard_port: int = 8501
     gpu_layers: int = -1
     context_size: int = 4096
     output_token_limit: int = 256

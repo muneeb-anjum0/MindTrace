@@ -11,8 +11,8 @@ jobs:
   validate:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v5
+      - uses: actions/checkout@v6
+      - uses: astral-sh/setup-uv@v10
         with:
           version: "0.13.14"
           enable-cache: true
@@ -23,4 +23,11 @@ jobs:
       - run: uv run ruff format --check .
       - run: uv run ruff check .
       - run: uv run mypy
-      - run: uv run pytest
+      - run: uv run pytest --cov=mindtrace --cov-report=term --cov-fail-under=70
+      - run: uv build --wheel --out-dir /tmp/mindtrace-wheel
+      - name: Install and migrate the built wheel in an isolated environment
+        run: |
+          uv venv --python 3.12 /tmp/mindtrace-wheel-env
+          uv pip install --python /tmp/mindtrace-wheel-env/bin/python /tmp/mindtrace-wheel/*.whl
+          MINDTRACE_DATABASE_URL=sqlite:////tmp/mindtrace-wheel.db /tmp/mindtrace-wheel-env/bin/mindtrace db upgrade
+          MINDTRACE_DATABASE_URL=sqlite:////tmp/mindtrace-wheel.db /tmp/mindtrace-wheel-env/bin/mindtrace --help

@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+import hashlib
+import json
 from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
 
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 
 from mindtrace.experiments.datasets import (
     DatasetSnapshot,
@@ -20,7 +23,7 @@ from mindtrace.persistence.database import (
     InferenceResponse,
     ModelRecord,
 )
-from mindtrace.persistence.experiment_models import DatasetVersion
+from mindtrace.persistence.experiment_models import ApiIdempotencyRecord, DatasetVersion
 from mindtrace.persistence.experiment_repositories import ExperimentRepository
 
 
@@ -39,6 +42,10 @@ class PreparedExperiment:
     dataset: DatasetSnapshot
     plan: ExperimentPlan
     models: dict[str, ModelSnapshot]
+
+
+class IdempotencyConflictError(ValueError):
+    pass
 
 
 class ExperimentService:
@@ -87,6 +94,64 @@ class ExperimentService:
             )
             session.commit()
         return experiment_id
+
+    def submit(
+        self,
+        prepared: PreparedExperiment,
+        idempotency_key: str,
+        *,
+        over_budget_approved: bool = False,
+    ) -> tuple[str, bool]:
+        if not idempotency_key or len(idempotency_key) > 128:
+            raise ValueError("idempotency key must contain between 1 and 128 characters")
+        request_payload = {
+            "specification": prepared.specification.model_dump(mode="json"),
+            "dataset_fingerprint": prepared.plan.dataset_fingerprint,
+            "model_fingerprints": {
+                model_id: model.fingerprint for model_id, model in prepared.models.items()
+            },
+            "over_budget_approved": over_budget_approved,
+        }
+        request_fingerprint = hashlib.sha256(
+            json.dumps(
+                request_payload,
+                ensure_ascii=False,
+                sort_keys=True,
+                separators=(",", ":"),
+                allow_nan=False,
+            ).encode("utf-8")
+        ).hexdigest()
+
+        with self.database.session() as session:
+            existing = session.get(ApiIdempotencyRecord, idempotency_key)
+            if existing is not None:
+                return self._idempotent_result(existing, request_fingerprint)
+
+            repository = ExperimentRepository(session)
+            experiment_id = repository.create(
+                prepared.specification,
+                prepared.dataset,
+                prepared.plan,
+                over_budget_approved=over_budget_approved,
+            )
+            repository.queue(experiment_id)
+            session.add(
+                ApiIdempotencyRecord(
+                    key=idempotency_key,
+                    request_fingerprint=request_fingerprint,
+                    experiment_id=experiment_id,
+                    created_at=self.database.utcnow(),
+                )
+            )
+            try:
+                session.commit()
+            except IntegrityError:
+                session.rollback()
+                existing = session.get(ApiIdempotencyRecord, idempotency_key)
+                if existing is None:
+                    raise
+                return self._idempotent_result(existing, request_fingerprint)
+        return experiment_id, True
 
     def import_dataset(self, path: Path, dataset_id: str, version: str) -> DatasetSnapshot:
         dataset = load_jsonl(path, dataset_id=dataset_id, version=version)
@@ -157,3 +222,14 @@ class ExperimentService:
             return None
         measured = float(value)
         return measured if measured > 0 else None
+
+    @staticmethod
+    def _idempotent_result(
+        existing: ApiIdempotencyRecord,
+        request_fingerprint: str,
+    ) -> tuple[str, bool]:
+        if existing.request_fingerprint != request_fingerprint:
+            raise IdempotencyConflictError(
+                "Idempotency-Key was already used with a different experiment request"
+            )
+        return existing.experiment_id, False

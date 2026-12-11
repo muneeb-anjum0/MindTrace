@@ -60,6 +60,12 @@ erDiagram
     string fingerprint
     json manifest
   }
+  API_IDEMPOTENCY_RECORDS {
+    string key PK
+    string request_fingerprint
+    string experiment_id FK
+    datetime created_at
+  }
   WORKER_LEASES {
     int id PK
     string owner_id
@@ -98,6 +104,7 @@ erDiagram
   EXECUTION_TASKS ||--o| EVALUATION_RESULTS : evaluates
   INFERENCE_RESPONSES ||--o{ EVALUATION_RESULTS : assessed_by
   EXPERIMENTS ||--o| EXPERIMENT_MANIFESTS : manifests
+  EXPERIMENTS ||--o| API_IDEMPOTENCY_RECORDS : submitted_with
   INFERENCE_REQUESTS ||--o{ INFERENCE_RESPONSES : produces
   INFERENCE_REQUESTS ||--o{ EXECUTION_TELEMETRY : records
   INFERENCE_REQUESTS ||--o| RUNTIME_CONFIGURATIONS : snapshots
@@ -118,6 +125,9 @@ The worker lease is a singleton row used to serialize inference workers. Task
 claims, lease updates, attempt records and lifecycle events are coordinated
 through transactions. Dataset content and experiment specifications are stored
 as snapshots so later imports or specification edits cannot alter a queued
-run. New runtime configuration rows link to one inference request and therefore
-to its execution attempt and experiment; legacy unlinked rows remain preserved
-but are not attributed to runs by timestamp.
+run. Planner task identities are deterministic within a plan, while persisted
+execution primary keys include the owning experiment identity so replay can
+create a separate execution for the same planned input. New runtime
+configuration rows link to one inference request and therefore to its
+execution attempt and experiment; legacy unlinked rows remain preserved but
+are not attributed to runs by timestamp.

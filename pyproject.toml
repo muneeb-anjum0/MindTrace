@@ -34,6 +34,7 @@ mindtrace = "mindtrace.cli.main:app"
 
 [dependency-groups]
 dev = [
+  "httpx2>=2.18,<3",
   "mypy>=1.14,<2",
   "pytest>=8.3,<9",
   "pytest-cov>=6,<7",
@@ -62,7 +63,6 @@ select = ["E", "F", "I", "UP", "B", "N"]
 python_version = "3.12"
 strict = true
 files = ["src"]
-exclude = ["src/mindtrace/dashboard"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

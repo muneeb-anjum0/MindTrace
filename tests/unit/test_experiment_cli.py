@@ -95,3 +95,52 @@ def test_cli_migrates_database_and_plans_experiment(tmp_path: Path, monkeypatch)
     experiments = json.loads(list_result.output)
     assert len(experiments) == 1
     assert experiments[0]["name"] == "CLI smoke"
+
+
+def test_worker_start_command_is_exposed() -> None:
+    result = CliRunner().invoke(app, ["worker", "start", "--help"])
+
+    assert result.exit_code == 0, result.output
+    assert "Continuously claim queued experiment tasks" in result.output
+
+
+def test_worker_start_drains_ready_experiment_and_stops_cleanly(monkeypatch) -> None:
+    import mindtrace.cli.main as cli
+
+    calls: list[tuple[str, dict[str, object]]] = []
+
+    class FakeSession:
+        def __enter__(self) -> FakeSession:
+            return self
+
+        def __exit__(self, *_args: object) -> None:
+            return None
+
+        def scalars(self, _statement: object) -> list[str]:
+            return ["experiment-id"]
+
+    class FakeDatabase:
+        def session(self) -> FakeSession:
+            return FakeSession()
+
+    class FakeWorker:
+        RUNNABLE_EXPERIMENT_STATES = {"queued"}
+
+        def __init__(self, _database: object, _settings: object) -> None:
+            pass
+
+        def run(self, experiment_id: str, **kwargs: object) -> int:
+            calls.append((experiment_id, kwargs))
+            return 0
+
+    def interrupt(_seconds: float) -> None:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(cli, "_database", FakeDatabase)
+    monkeypatch.setattr(cli, "ExperimentWorker", FakeWorker)
+    monkeypatch.setattr(cli.time, "sleep", interrupt)
+    result = CliRunner().invoke(app, ["worker", "start"])
+
+    assert result.exit_code == 0, result.output
+    assert "Worker stopped." in result.output
+    assert calls == [("experiment-id", {"wait": False})]

@@ -8,11 +8,14 @@ from pathlib import Path
 import pytest
 from alembic import command
 from alembic.config import Config
+from fastapi.testclient import TestClient
 from sqlalchemy import select
 
+from mindtrace.api.dependencies import get_database, get_experiment_service
+from mindtrace.api.main import create_app
 from mindtrace.config.settings import Settings
 from mindtrace.experiments.datasets import load_seed_dataset
-from mindtrace.experiments.reporting import analysis_report, experiment_summary
+from mindtrace.experiments.reporting import experiment_summary
 from mindtrace.experiments.service import ExperimentService
 from mindtrace.experiments.specification import ExperimentSpecification
 from mindtrace.experiments.worker import ExperimentWorker
@@ -180,39 +183,13 @@ def test_real_matched_two_model_comparison(tmp_path: Path) -> None:
             )
         session.commit()
 
-    specification = ExperimentSpecification.model_validate(
-        {
-            "spec_version": 1,
-            "name": "Matched local model comparison",
-            "dataset_id": "core",
-            "dataset_version": "1.0.0",
-            "case_ids": ["fact-001", "arith-001", "logic-001", "evidence-001"],
-            "model_ids": model_ids,
-            "seed": 20261211,
-            "repetitions": 1,
-            "generation_configs": [{"max_tokens": 32, "temperature": 0.0, "top_p": 1.0}],
-            "context_size": 1024,
-            "request_timeout_seconds": 300.0,
-            "retry_policy": {
-                "max_attempts": 1,
-                "initial_backoff_seconds": 0.0,
-                "max_backoff_seconds": 0.0,
-            },
-            "max_inference_count": 8,
-        }
-    )
-    service = ExperimentService(database, fingerprint_cache_dir=cache_dir)
-    experiment_id = service.create(service.prepare(specification))
-    with database.session() as session:
-        ExperimentRepository(session).queue(experiment_id)
-        session.commit()
-
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         server_port = sock.getsockname()[1]
     binary_value = os.environ.get("MINDTRACE_LLAMA_SERVER_BINARY")
     settings = Settings(
         _env_file=None,
+        database_url=database_url,
         llama_server_url=f"http://127.0.0.1:{server_port}",
         llama_server_binary=Path(binary_value).expanduser() if binary_value else None,
         llama_server_port=server_port,
@@ -220,12 +197,65 @@ def test_real_matched_two_model_comparison(tmp_path: Path) -> None:
         context_size=1024,
         inference_timeout_seconds=300.0,
     )
-    worker = ExperimentWorker(
+    application = create_app()
+    application.dependency_overrides[get_database] = lambda: database
+    application.dependency_overrides[get_experiment_service] = lambda: ExperimentService(
         database,
-        settings,
         fingerprint_cache_dir=cache_dir,
     )
-    assert worker.run(experiment_id, wait=False) == 8
+    specification: dict[str, object] = {
+        "spec_version": 1,
+        "name": "Matched local model comparison",
+        "dataset_id": "core",
+        "dataset_version": "1.0.0",
+        "case_ids": ["fact-001", "arith-001", "logic-001", "evidence-001"],
+        "model_ids": model_ids,
+        "seed": 20261211,
+        "repetitions": 1,
+        "generation_configs": [{"max_tokens": 32, "temperature": 0.0, "top_p": 1.0}],
+        "context_size": 1024,
+        "request_timeout_seconds": 300.0,
+        "retry_policy": {
+            "max_attempts": 1,
+            "initial_backoff_seconds": 0.0,
+            "max_backoff_seconds": 0.0,
+        },
+        "max_inference_count": 8,
+    }
+
+    with TestClient(application) as client:
+        submission = client.post(
+            "/api/v1/experiments",
+            headers={"Idempotency-Key": "real-paired-comparison"},
+            json={"specification": specification},
+        )
+        assert submission.status_code == 201, submission.text
+        experiment_id = submission.json()["experiment_id"]
+        worker = ExperimentWorker(
+            database,
+            settings,
+            fingerprint_cache_dir=cache_dir,
+        )
+        assert worker.run(experiment_id, wait=False) == 8
+
+        experiment_status = client.get(f"/api/v1/experiments/{experiment_id}")
+        results = client.get(f"/api/v1/experiments/{experiment_id}/results?limit=100")
+        comparison = client.get(f"/api/v1/experiments/{experiment_id}/statistics")
+        manifest = client.get(f"/api/v1/experiments/{experiment_id}/manifest")
+        exported = client.get(f"/api/v1/experiments/{experiment_id}/export?format=json")
+        replay = client.post(
+            f"/api/v1/experiments/{experiment_id}/replay",
+            headers={"Idempotency-Key": "real-paired-replay"},
+        )
+
+        assert experiment_status.json()["state"] == "completed"
+        assert len(results.json()["items"]) == 8
+        assert comparison.json()["model_comparisons"]
+        assert manifest.json()["experiment"]["id"] == experiment_id
+        assert len(exported.json()["results"]) == 8
+        assert replay.status_code == 201
+        assert replay.json()["experiment_id"] != experiment_id
+        assert replay.json()["state"] == "queued"
 
     with database.session() as session:
         tasks = list(
@@ -245,7 +275,5 @@ def test_real_matched_two_model_comparison(tmp_path: Path) -> None:
         assert experiment is not None
         assert experiment.model_snapshots == fingerprints
 
-    comparison = analysis_report(database, experiment_id)
-    assert comparison.model_comparisons, (
-        "the real paired sample produced no comparable binary model outcomes"
-    )
+    application.dependency_overrides.clear()
+    database.engine.dispose()

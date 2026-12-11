@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased — application API and dashboard
+
+- Added a versioned FastAPI application for system status, model and dataset
+  discovery, experiment planning/submission, lifecycle controls, results,
+  statistics, manifests, replay and bounded exports.
+- Persist API idempotency keys and request fingerprints through an Alembic
+  migration so retried submissions return the existing experiment.
+- Added a Streamlit dashboard for dataset import, experiment planning, lifecycle
+  monitoring, result inspection and exports.
+- Added a continuous `mindtrace worker start` command that polls the durable
+  task queue while preserving singleton worker leasing and sequential inference.
+- Added API request-size, same-origin-write and request-ID middleware and
+  standardized structured error responses.
+
 ## Unreleased — Phase 2 experiment engine
 
 - Added versioned datasets, strict experiment specifications and deterministic

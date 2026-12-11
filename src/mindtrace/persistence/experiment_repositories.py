@@ -98,27 +98,50 @@ class ExperimentRepository:
             task_ids.add(task.task_id)
             if task.variant.variant_id not in variant_ids:
                 variant_ids.add(task.variant.variant_id)
-                self.session.add(
-                    PromptVariantRecord(
-                        id=task.variant.variant_id,
-                        case_id=task.variant.case_id,
-                        strategy=task.variant.strategy,
-                        prompt=task.variant.prompt,
-                        seed=task.variant.seed,
-                        parameters=task.variant.parameters,
-                        meaning_preserving=task.variant.meaning_preserving,
-                        created_at=now,
+                variant = self.session.get(PromptVariantRecord, task.variant.variant_id)
+                if variant is None:
+                    self.session.add(
+                        PromptVariantRecord(
+                            id=task.variant.variant_id,
+                            case_id=task.variant.case_id,
+                            strategy=task.variant.strategy,
+                            prompt=task.variant.prompt,
+                            seed=task.variant.seed,
+                            parameters=task.variant.parameters,
+                            meaning_preserving=task.variant.meaning_preserving,
+                            created_at=now,
+                        )
                     )
-                )
+                elif (
+                    variant.case_id != task.variant.case_id
+                    or variant.strategy != task.variant.strategy
+                    or variant.prompt != task.variant.prompt
+                    or variant.seed != task.variant.seed
+                    or variant.parameters != task.variant.parameters
+                    or variant.meaning_preserving != task.variant.meaning_preserving
+                ):
+                    raise ValueError(
+                        f"prompt variant identity collision: {task.variant.variant_id}"
+                    )
         self.session.flush()
         for task in plan.tasks:
             generation = task.generation.model_dump(mode="json")
             generation_fingerprint = hashlib.sha256(
                 json.dumps(generation, sort_keys=True, separators=(",", ":")).encode()
             ).hexdigest()
+            persistent_task_id = hashlib.sha256(
+                json.dumps(
+                    {
+                        "experiment_id": experiment_id,
+                        "planned_task_id": task.task_id,
+                    },
+                    sort_keys=True,
+                    separators=(",", ":"),
+                ).encode("utf-8")
+            ).hexdigest()
             self.session.add(
                 ExecutionTaskRecord(
-                    id=task.task_id,
+                    id=persistent_task_id,
                     experiment_id=experiment_id,
                     ordinal=task.ordinal,
                     model_id=task.model_id,
