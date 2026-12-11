@@ -3,6 +3,8 @@ from __future__ import annotations
 import json
 import platform
 import subprocess
+import sys
+import time
 from datetime import UTC, datetime
 from importlib.resources import files
 from pathlib import Path
@@ -36,7 +38,7 @@ from mindtrace.persistence.database import (
     InferenceResponse,
     RuntimeConfiguration,
 )
-from mindtrace.persistence.experiment_models import DatasetVersion
+from mindtrace.persistence.experiment_models import DatasetVersion, ExperimentRecord
 from mindtrace.persistence.experiment_repositories import ExperimentRepository
 from mindtrace.persistence.repositories import ModelRepository
 
@@ -46,11 +48,13 @@ runtime_app = typer.Typer(help="Inspect the local inference runtime")
 database_app = typer.Typer(help="Manage the application database schema")
 datasets_app = typer.Typer(help="Import and inspect versioned benchmark datasets")
 experiments_app = typer.Typer(help="Plan and execute reproducible experiments")
+worker_app = typer.Typer(help="Run the durable experiment worker")
 app.add_typer(models_app, name="models")
 app.add_typer(runtime_app, name="runtime")
 app.add_typer(database_app, name="db")
 app.add_typer(datasets_app, name="datasets")
 app.add_typer(experiments_app, name="experiment")
+app.add_typer(worker_app, name="worker")
 console = Console()
 
 
@@ -181,6 +185,35 @@ def database_upgrade() -> None:
     config.set_main_option("sqlalchemy.url", settings.database_url.replace("%", "%%"))
     config.attributes["database_url"] = settings.database_url
     alembic_command.upgrade(config, "head")
+
+
+@worker_app.command("start")
+def worker_start(
+    poll_interval_seconds: float = typer.Option(1.0, min=0.1, max=60.0),
+) -> None:
+    """Continuously claim queued experiment tasks until interrupted."""
+    database = _database()
+    settings = get_settings()
+    worker = ExperimentWorker(database, settings)
+    runnable_states = sorted(ExperimentWorker.RUNNABLE_EXPERIMENT_STATES)
+    console.print("Starting the durable experiment worker; press Ctrl-C to stop.")
+    try:
+        while True:
+            with database.session() as session:
+                experiment_ids = list(
+                    session.scalars(
+                        select(ExperimentRecord.id)
+                        .where(ExperimentRecord.state.in_(runnable_states))
+                        .order_by(ExperimentRecord.created_at, ExperimentRecord.id)
+                    )
+                )
+            processed = sum(
+                worker.run(experiment_id, wait=False) for experiment_id in experiment_ids
+            )
+            if processed == 0:
+                time.sleep(poll_interval_seconds)
+    except KeyboardInterrupt:
+        console.print("Worker stopped.")
 
 
 def _serialize_model(record: Any) -> dict[str, Any]:
@@ -804,4 +837,25 @@ def serve() -> None:
         host=settings.host,
         port=settings.port,
         log_level="info",
+    )
+
+
+@app.command("dashboard")
+def dashboard() -> None:
+    """Start the Streamlit dashboard on the configured local interface."""
+    settings = get_settings()
+    dashboard_path = Path(str(files("mindtrace").joinpath("dashboard", "app.py")))
+    subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "streamlit",
+            "run",
+            str(dashboard_path),
+            "--server.address",
+            settings.host,
+            "--server.port",
+            str(settings.dashboard_port),
+        ],
+        check=True,
     )

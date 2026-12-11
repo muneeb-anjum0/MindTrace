@@ -6,6 +6,8 @@
 - Execute specification phases in order. Do not mark a phase complete until its acceptance criteria are verified.
 - Maintain a modular monolith with explicit domain, application, infrastructure and presentation boundaries.
 - Keep domain code independent of FastAPI, SQLAlchemy, Streamlit and llama.cpp.
+- Keep HTTP handlers bounded and non-blocking with respect to inference; submit durable work to the SQLite queue and execute it through the worker.
+- Keep the dashboard as an API client; do not make it access persistence or model files directly.
 - Prefer simple, cohesive implementations over unnecessary abstractions.
 - Reuse existing functionality instead of introducing duplicate implementations.
 - Use strict typing, explicit error handling, UTC timestamps and structured application events.
@@ -248,4 +250,4 @@ Before declaring a phase complete:
 
 Report implemented functionality, architecture decisions, verification results, known limitations, blockers and commit identifiers.
 
-Do not begin Phase 2 hardening or Phase 3 until the user explicitly authorizes it. Do not advance to another phase until the current phase is verified and the user authorizes continuation.
+Do not begin a new development phase until the user explicitly authorizes it. Do not advance to another phase until the current phase is verified and the user authorizes continuation.

@@ -2,15 +2,16 @@
 
 MindTrace is a local-first LLM behavioral experimentation platform. It discovers local GGUF models and provides a foundation for controlled, reproducible behavioral experiments.
 
-## Current Phase
+## Current capabilities
 
-Phase 2 adds reproducible, model-local experiments on top of the Phase 1
-foundation. It includes versioned JSONL datasets, deterministic experiment
-planning, durable task execution, local inference, evaluation, statistics,
-manifests and JSON/CSV exports. See [the Phase 2 guide](docs/phases/phase-02.md)
-for the workflow and current verification record, and the
-[statistical methodology](docs/statistical-methodology.md) for metrics and
-comparison assumptions.
+MindTrace provides a local-first API and Streamlit dashboard around its
+reproducible experiment engine. It includes versioned JSONL datasets,
+deterministic experiment planning, durable task execution, local inference,
+evaluation, statistical analysis, manifests, replay and JSON/CSV/Markdown
+exports. See [the Phase 2 guide](docs/phases/phase-02.md) for the preserved
+experiment methodology and [the Phase 3 report](docs/phases/phase-03.md) for
+the application workflow and release verification. See
+[known limitations](docs/known-limitations.md) before exposing any service.
 
 ## Requirements
 
@@ -30,6 +31,20 @@ uv run mindtrace models discover
 uv run mindtrace models list
 uv run mindtrace runtime status
 ```
+
+Start the API, durable worker and dashboard in separate terminals:
+
+```bash
+uv run mindtrace serve
+uv run mindtrace worker start
+uv run mindtrace dashboard
+```
+
+By default, the API is available at `http://127.0.0.1:8000`, the dashboard at
+`http://127.0.0.1:8501`, and API documentation at
+`http://127.0.0.1:8000/api/v1/docs`. Keep both services bound to loopback; the
+API does not provide user authentication. See the
+[API and dashboard guide](docs/api-and-dashboard.md).
 
 ## Plan and run an experiment
 

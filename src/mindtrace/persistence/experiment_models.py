@@ -200,6 +200,19 @@ class ExperimentManifestRecord(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
 
+class ApiIdempotencyRecord(Base):
+    __tablename__ = "api_idempotency_records"
+
+    key: Mapped[str] = mapped_column(String(128), primary_key=True)
+    request_fingerprint: Mapped[str] = mapped_column(String(64), nullable=False)
+    experiment_id: Mapped[str] = mapped_column(
+        ForeignKey("experiments.id"),
+        nullable=False,
+        unique=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
 class WorkerLeaseRecord(Base):
     __tablename__ = "worker_leases"
     __table_args__ = (CheckConstraint("id = 1", name="ck_worker_lease_singleton"),)

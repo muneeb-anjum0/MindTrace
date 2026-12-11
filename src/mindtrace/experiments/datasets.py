@@ -240,7 +240,7 @@ class DatasetValidationError(ValueError):
 
 
 def load_jsonl(path: Path, dataset_id: str, version: str) -> DatasetSnapshot:
-    return _load_jsonl_text(path.read_text(encoding="utf-8"), dataset_id, version)
+    return load_jsonl_text(path.read_text(encoding="utf-8"), dataset_id, version)
 
 
 def load_seed_dataset(dataset_id: str = "core", version: str = "1.0.0") -> DatasetSnapshot:
@@ -251,6 +251,10 @@ def load_seed_dataset(dataset_id: str = "core", version: str = "1.0.0") -> Datas
     if not source.is_file():
         raise FileNotFoundError("the packaged seed dataset is unavailable")
     return load_jsonl(source, dataset_id, version)
+
+
+def load_jsonl_text(source: str, dataset_id: str, version: str) -> DatasetSnapshot:
+    return _load_jsonl_text(source, dataset_id, version)
 
 
 def _load_jsonl_text(source: str, dataset_id: str, version: str) -> DatasetSnapshot:
