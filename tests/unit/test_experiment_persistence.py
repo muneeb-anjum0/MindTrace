@@ -519,3 +519,55 @@ def test_reused_low_level_owner_cannot_reclaim_same_task(
     with migrated_database.session() as session:
         with pytest.raises(WorkerLeaseLostError):
             TaskQueue(session).mark_running("reused-owner", task_id)
+
+
+def test_pause_before_claim_and_repeated_resume_are_consistent(migrated_database: Database) -> None:
+    from mindtrace.domain.experiments import StateTransitionError
+
+    dataset = load_jsonl(SEED_DATASET, dataset_id="core", version="1.0.0")
+    specification, plan = _experiment_plan(dataset)
+    _register_model(migrated_database)
+    with migrated_database.session() as session:
+        repository = ExperimentRepository(session)
+        experiment_id = repository.create(specification, dataset, plan)
+        repository.queue(experiment_id)
+        repository.pause(experiment_id)
+        session.commit()
+    with migrated_database.session() as session:
+        assert (
+            TaskQueue(session).claim_next("owner-before-resume", experiment_id=experiment_id)
+            is None
+        )
+    with migrated_database.session() as session:
+        repository = ExperimentRepository(session)
+        repository.resume(experiment_id)
+        session.commit()
+    with migrated_database.session() as session:
+        with pytest.raises(StateTransitionError):
+            ExperimentRepository(session).resume(experiment_id)
+    with migrated_database.session() as session:
+        assert TaskQueue(session).claim_next("owner-after-resume", experiment_id=experiment_id)
+
+
+def test_repeated_cancellation_is_rejected_without_losing_tasks(
+    migrated_database: Database,
+) -> None:
+    from mindtrace.domain.experiments import StateTransitionError
+
+    dataset = load_jsonl(SEED_DATASET, dataset_id="core", version="1.0.0")
+    specification, plan = _experiment_plan(dataset)
+    _register_model(migrated_database)
+    with migrated_database.session() as session:
+        repository = ExperimentRepository(session)
+        experiment_id = repository.create(specification, dataset, plan)
+        repository.queue(experiment_id)
+        repository.cancel(experiment_id)
+        session.commit()
+    with migrated_database.session() as session:
+        with pytest.raises(StateTransitionError):
+            ExperimentRepository(session).cancel(experiment_id)
+    with migrated_database.session() as session:
+        experiment = session.get(ExperimentRecord, experiment_id)
+        tasks = list(session.scalars(select(ExecutionTaskRecord)))
+        assert experiment is not None and experiment.state == "cancelled"
+        assert tasks and all(task.state == "cancelled" for task in tasks)
