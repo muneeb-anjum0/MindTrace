@@ -8,7 +8,7 @@
 - Added a loopback launcher, dashboard replay controls and local benchmark documentation.
 - Made dataset and prompt-variant registration safe under concurrent idempotent submissions.
 - Reused the persisted plan and model fingerprints for same-key retries after local model files change.
-- Reject expired worker leases during heartbeat and task completion; verify recovery after worker interruption.
+- Reject expired worker leases during heartbeat and task completion; use unique worker-instance identities and verify recovery after interruption.
 - Restrict API Host headers and write Origins to loopback to mitigate DNS rebinding.
 - Add dashboard replay controls and preserve API errors instead of showing failed collection loads as empty data.
 - Return 404 for manifests requested for unknown experiments and cover result/export failure cleanup.
