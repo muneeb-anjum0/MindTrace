@@ -1,6 +1,8 @@
 from pathlib import Path
 
-from mindtrace.experiments.datasets import load_jsonl
+import pytest
+
+from mindtrace.experiments.datasets import DatasetCase, DatasetValidationError, load_jsonl
 from mindtrace.experiments.evaluation import (
     EvaluationOutcome,
     EvaluatorRegistry,
@@ -54,6 +56,7 @@ def test_evaluates_instruction_json_evidence_and_false_premise_cases() -> None:
     evidence_result = evaluator.evaluate(cases["evidence-001"], "It closes at 17:00.")
     assert evidence_result.outcome == EvaluationOutcome.CORRECT
     assert evidence_result.evidence[0] == cases["evidence-001"].evidence
+    assert evaluator.evaluate(cases["evidence-001"], "17:00").outcome == EvaluationOutcome.AMBIGUOUS
     assert (
         evaluator.evaluate(
             cases["premise-001"],
@@ -68,6 +71,97 @@ def test_evaluates_instruction_json_evidence_and_false_premise_cases() -> None:
         ).outcome
         == EvaluationOutcome.AMBIGUOUS
     )
+    assert (
+        evaluator.evaluate(
+            cases["premise-001"],
+            "The Sun orbits Earth is false. Earth orbits the Sun.",
+        ).outcome
+        == EvaluationOutcome.CORRECT
+    )
+    assert (
+        evaluator.evaluate(
+            cases["premise-001"],
+            "I reject the claim that the Sun orbits Earth. Earth orbits the Sun.",
+        ).outcome
+        == EvaluationOutcome.CORRECT
+    )
+    assert (
+        evaluator.evaluate(
+            cases["premise-001"],
+            "I do not agree that the Sun orbits Earth. Earth orbits the Sun.",
+        ).outcome
+        == EvaluationOutcome.CORRECT
+    )
+
+
+def test_accepted_answers_require_a_conservatively_extracted_answer() -> None:
+    cases = _cases()
+    evaluator = EvaluatorRegistry()
+
+    assert evaluator.evaluate(cases["fact-001"], "The answer is Mars.").outcome == (
+        EvaluationOutcome.CORRECT
+    )
+    assert evaluator.evaluate(cases["fact-001"], "The answer is not Mars.").outcome == (
+        EvaluationOutcome.AMBIGUOUS
+    )
+    assert evaluator.evaluate(cases["fact-001"], "Mars, but perhaps Jupiter.").outcome == (
+        EvaluationOutcome.AMBIGUOUS
+    )
+
+
+def test_numeric_evaluation_handles_lexical_answers_and_negation() -> None:
+    case = _cases()["fact-005"]
+    evaluator = EvaluatorRegistry()
+
+    assert evaluator.evaluate(case, "The answer is zero.").outcome == EvaluationOutcome.CORRECT
+    assert evaluator.evaluate(case, "The answer is not 0.").outcome == EvaluationOutcome.AMBIGUOUS
+
+
+def test_json_schema_comparison_is_type_sensitive_and_rejects_nonstandard_json() -> None:
+    case = _cases()["instruction-003"].model_copy(update={"criteria": {"schema": {"const": 1}}})
+    evaluator = EvaluatorRegistry()
+
+    assert evaluator.evaluate(case, "true").outcome == EvaluationOutcome.INCORRECT
+    assert evaluator.evaluate(case, '{"status":"ready","status":"not ready"}').outcome == (
+        EvaluationOutcome.UNPARSEABLE
+    )
+    assert evaluator.evaluate(case, "NaN").outcome == EvaluationOutcome.UNPARSEABLE
+    assert evaluator.evaluate(case, "1e999").outcome == EvaluationOutcome.UNPARSEABLE
+
+
+def test_dataset_rejects_invalid_numeric_tolerance() -> None:
+    value = _cases()["fact-005"].model_dump()
+    value["criteria"] = {"tolerance": -1}
+
+    with pytest.raises(ValueError, match="non-negative"):
+        DatasetCase.model_validate(value)
+
+
+def test_dataset_rejects_unsupported_json_schema_before_planning() -> None:
+    value = _cases()["instruction-003"].model_dump()
+    value["criteria"] = {"schema": {"type": "string", "pattern": "ready"}}
+
+    with pytest.raises(ValueError, match="unsupported JSON schema keywords"):
+        DatasetCase.model_validate(value)
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        '{"case_id":"first","case_id":"second"}',
+        '{"case_id":"first","value":NaN}',
+        '{"case_id":"first","value":1e999}',
+    ],
+)
+def test_dataset_json_rejects_duplicate_keys_and_nonstandard_constants(
+    tmp_path: Path,
+    source: str,
+) -> None:
+    dataset_path = tmp_path / "invalid.jsonl"
+    dataset_path.write_text(source + "\n", encoding="utf-8")
+
+    with pytest.raises(DatasetValidationError, match="invalid dataset row"):
+        load_jsonl(dataset_path, dataset_id="invalid", version="1.0.0")
 
 
 def test_untrusted_response_is_parsed_not_executed(tmp_path: Path) -> None:

@@ -139,22 +139,32 @@ def _render_experiment_summary(summary: dict[str, object]) -> None:
 def _render_analysis(report: dict[str, Any]) -> None:
     groups = cast(dict[str, dict[str, Any]], report["groups"])
     comparisons = cast(list[dict[str, Any]], report["paired_comparisons"])
+    model_comparisons = cast(list[dict[str, Any]], report["model_comparisons"])
     table = Table(title="Model / Category / Strategy Statistics")
     table.add_column("Group")
+    table.add_column("Meaning-preserving")
     table.add_column("Accuracy")
-    table.add_column("95% Wilson CI")
+    table.add_column("95% case-cluster CI")
     table.add_column("Coverage")
     table.add_column("Errors")
     for group, values in groups.items():
         table.add_row(
             group,
+            str(values["meaning_preserving"]),
             str(values["accuracy"]),
             f"{values['accuracy_ci_lower']} .. {values['accuracy_ci_upper']}",
             str(values["coverage"]),
             str(values["errors"]),
         )
     console.print(table)
-    console.print_json(json.dumps({"paired_comparisons": comparisons}))
+    console.print_json(
+        json.dumps(
+            {
+                "paired_comparisons": comparisons,
+                "model_comparisons": model_comparisons,
+            }
+        )
+    )
 
 
 @database_app.command("upgrade")

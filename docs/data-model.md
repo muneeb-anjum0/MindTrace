@@ -70,6 +70,13 @@ erDiagram
     string model_id FK
     text prompt
   }
+  RUNTIME_CONFIGURATIONS {
+    int id PK
+    string request_id FK
+    string runtime_version
+    int gpu_layers
+    int context_size
+  }
   INFERENCE_RESPONSES {
     int id PK
     string request_id FK
@@ -93,12 +100,7 @@ erDiagram
   EXPERIMENTS ||--o| EXPERIMENT_MANIFESTS : manifests
   INFERENCE_REQUESTS ||--o{ INFERENCE_RESPONSES : produces
   INFERENCE_REQUESTS ||--o{ EXECUTION_TELEMETRY : records
-  RUNTIME_CONFIGURATIONS {
-    int id
-    string server_url
-    string runtime_version
-    int gpu_layers
-  }
+  INFERENCE_REQUESTS ||--o| RUNTIME_CONFIGURATIONS : snapshots
   APPLICATION_EVENTS {
     int id
     string event_type
@@ -116,4 +118,6 @@ The worker lease is a singleton row used to serialize inference workers. Task
 claims, lease updates, attempt records and lifecycle events are coordinated
 through transactions. Dataset content and experiment specifications are stored
 as snapshots so later imports or specification edits cannot alter a queued
-run.
+run. New runtime configuration rows link to one inference request and therefore
+to its execution attempt and experiment; legacy unlinked rows remain preserved
+but are not attributed to runs by timestamp.

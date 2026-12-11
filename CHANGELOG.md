@@ -9,6 +9,11 @@
   controls
 - Added evaluation statistics, immutable manifests and safe JSON/CSV exports
 - Added CLI workflows and documented the local smoke-test configuration
+- Hardened answer extraction, numeric/JSON validation and evidence grounding
+- Added case-cluster uncertainty estimates, case-level paired tests and matched
+  cross-model comparisons with multiplicity adjustment
+- Persisted common paired seeds, exact prompt schedules and per-request runtime
+  configuration snapshots
 
 ## Phase 1 hardening
 

@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 
 import pytest
@@ -107,6 +108,25 @@ def test_plan_is_stable_and_uses_full_seeded_cartesian_product() -> None:
     assert len(first.skipped_mutations) == 4
     assert {task.model_fingerprint for task in first.tasks} == {"sha256:model-revision"}
     assert all(task.seed >= 0 and task.ordinal >= 0 for task in first.tasks)
+
+
+def test_matched_models_and_conditions_share_inference_seeds() -> None:
+    dataset = load_jsonl(SEED_DATASET, dataset_id="core", version="1.0.0")
+    spec = _specification(model_ids=["model-a", "model-b"], max_inference_count=1000)
+    fingerprints = {"model-a": "sha256:a", "model-b": "sha256:b"}
+
+    plan = plan_experiment(spec, dataset, fingerprints)
+
+    seeds: dict[tuple[str, str, int], set[int]] = {}
+    for task in plan.tasks:
+        identity = (
+            task.case_id,
+            json.dumps(task.generation.model_dump(mode="json"), sort_keys=True),
+            task.repetition,
+        )
+        seeds.setdefault(identity, set()).add(task.seed)
+    assert seeds
+    assert all(len(values) == 1 for values in seeds.values())
 
 
 def test_plan_fails_closed_for_wrong_dataset_and_budget_overrun() -> None:

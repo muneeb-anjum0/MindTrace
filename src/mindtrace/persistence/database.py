@@ -54,6 +54,12 @@ class RuntimeConfiguration(Base):
     __tablename__ = "runtime_configurations"
 
     id = Column(Integer, primary_key=True, autoincrement=True)
+    request_id = Column(
+        String,
+        ForeignKey("inference_requests.id"),
+        nullable=True,
+        unique=True,
+    )
     server_url = Column(String, nullable=False)
     binary_path = Column(String)
     runtime_version = Column(String)

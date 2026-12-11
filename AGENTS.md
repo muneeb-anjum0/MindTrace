@@ -131,7 +131,9 @@ Do not claim performance improvements or successful verification without evidenc
 - Keep experiment specifications strict and versioned.
 - Reject unknown fields, unsupported evaluators and invalid mutation parameters before planning.
 - Persist complete dataset snapshots, model fingerprints, deterministic task identities, generation settings and root/per-task seeds before execution.
+- Use common inference seeds across matched models, variants and generation conditions where a paired comparison is intended; retain model-specific task identities.
 - Record mutation strategy and evaluator versions.
+- Increment evaluator or mutation-engine versions whenever their behavior changes.
 - Preserve exact generated prompts and actual execution order.
 - Use stable cryptographic identifiers for persistent identities.
 - Do not use Python's process-randomized hash function for persistent identifiers.
@@ -151,6 +153,8 @@ Do not claim performance improvements or successful verification without evidenc
 - Distinguish meaning-preserving mutations from meaning-changing interventions.
 - Ensure every intervention has appropriate evaluation criteria.
 - Preserve explicit baseline and variant pairing.
+- Report cross-model comparisons only on matched cases, variants, repetitions, generation settings and seeds.
+- Use case-cluster uncertainty estimates and case-level tests when a dataset case has repeated observations; adjust families of significance tests for multiplicity.
 - Document metric definitions, denominators, exclusions and sample sizes.
 - Do not treat repeated observations from the same case as independent samples.
 - Use statistical tests only when their assumptions are satisfied.

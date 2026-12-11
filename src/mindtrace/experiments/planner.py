@@ -158,11 +158,10 @@ def plan_experiment(
                     for repetition in range(specification.repetitions):
                         task_seed = stable_seed(
                             specification.seed,
-                            model_id,
                             case.case_id,
-                            variant.variant_id,
                             _fingerprint(generation),
                             repetition,
+                            "inference",
                         )
                         planned.append(
                             (

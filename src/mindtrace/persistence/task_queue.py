@@ -303,6 +303,7 @@ class TaskQueue:
             )
             self.session.add(
                 RuntimeConfiguration(
+                    request_id=attempt.request_id,
                     server_url=server_url,
                     binary_path=binary_path,
                     runtime_version=runtime_version,
@@ -321,6 +322,10 @@ class TaskQueue:
         *,
         runtime_version: str | None,
         cpu_fallback: bool,
+        server_url: str,
+        binary_path: str | None,
+        gpu_layers: int,
+        context_size: int,
     ) -> None:
         now = datetime.now(UTC)
         with self.session.begin():
@@ -336,6 +341,17 @@ class TaskQueue:
                     available_memory_bytes=None,
                     error_class=type(error).__name__,
                     error_message=str(error)[:4000],
+                    created_at=now,
+                )
+            )
+            self.session.add(
+                RuntimeConfiguration(
+                    request_id=request_id,
+                    server_url=server_url,
+                    binary_path=binary_path,
+                    runtime_version=runtime_version,
+                    gpu_layers=gpu_layers,
+                    context_size=context_size,
                     created_at=now,
                 )
             )

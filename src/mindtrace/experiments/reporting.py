@@ -11,13 +11,15 @@ from collections import Counter
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, cast
+from urllib.parse import urlsplit
 
 import numpy as np
 from sqlalchemy import select, text
 
 from mindtrace import __version__
 from mindtrace.experiments.datasets import DatasetSnapshot
-from mindtrace.experiments.evaluation import EvaluationOutcome
+from mindtrace.experiments.evaluation import EVALUATOR_VERSION, EvaluationOutcome
+from mindtrace.experiments.mutations import MUTATION_ENGINE_VERSION
 from mindtrace.experiments.statistics import AnalysisReport, EvaluationObservation, analyze
 from mindtrace.persistence.database import (
     Database,
@@ -37,7 +39,7 @@ from mindtrace.persistence.experiment_models import (
     PromptVariantRecord,
 )
 
-MANIFEST_SCHEMA_VERSION = 1
+MANIFEST_SCHEMA_VERSION = 2
 
 
 def analysis_report(database: Database, experiment_id: str) -> AnalysisReport:
@@ -85,6 +87,8 @@ def analysis_report(database: Database, experiment_id: str) -> AnalysisReport:
                     strategy=variant.strategy,
                     repetition=task.repetition,
                     generation_fingerprint=task.generation_fingerprint,
+                    seed=task.seed,
+                    meaning_preserving=variant.meaning_preserving,
                     outcome=outcome,
                     duration_seconds=(
                         cast(float | None, response.duration_seconds)
@@ -215,45 +219,63 @@ def create_manifest(database: Database, experiment_id: str) -> dict[str, Any]:
                 .where(ExecutionTaskRecord.experiment_id == experiment_id)
             )
         )
-        runtime_query = select(RuntimeConfiguration).order_by(RuntimeConfiguration.created_at)
-        if experiment.started_at is not None:
-            runtime_query = runtime_query.where(
-                text("runtime_configurations.created_at >= :started_at")
-            ).params(started_at=_utc(experiment.started_at))
-            if experiment.completed_at is not None:
-                runtime_query = runtime_query.where(
-                    text("runtime_configurations.created_at <= :completed_at")
-                ).params(completed_at=_utc(experiment.completed_at))
-        else:
-            runtime_query = runtime_query.where(text("1 = 0"))
+        runtime_query = (
+            select(
+                RuntimeConfiguration,
+                ExecutionTaskRecord.id,
+                ExecutionAttemptRecord.attempt_number,
+            )
+            .join(
+                ExecutionAttemptRecord,
+                ExecutionAttemptRecord.request_id == RuntimeConfiguration.request_id,
+            )
+            .join(
+                ExecutionTaskRecord,
+                ExecutionTaskRecord.id == ExecutionAttemptRecord.task_id,
+            )
+            .where(ExecutionTaskRecord.experiment_id == experiment_id)
+            .order_by(ExecutionTaskRecord.ordinal, ExecutionAttemptRecord.attempt_number)
+        )
         runtime_configurations = [
             {
-                "server_url": cast(str, config.server_url),
+                "task_id": task_id,
+                "attempt_number": attempt_number,
+                "endpoint": _safe_endpoint(cast(str, config.server_url)),
+                "runtime_version": cast(str | None, config.runtime_version),
+                "gpu_layers": cast(int, config.gpu_layers),
+                "context_size": cast(int, config.context_size),
                 "binary": (
                     Path(cast(str, config.binary_path)).name
                     if config.binary_path is not None
                     else None
                 ),
-                "runtime_version": cast(str | None, config.runtime_version),
-                "gpu_layers": cast(int, config.gpu_layers),
-                "context_size": cast(int, config.context_size),
             }
-            for config in session.scalars(runtime_query)
+            for config, task_id, attempt_number in session.execute(runtime_query)
         ]
-        task_identity = [
-            {
-                "task_id": task.id,
-                "ordinal": task.ordinal,
-                "model_id": task.model_id,
-                "model_fingerprint": task.model_fingerprint,
-                "case_id": task.case_id,
-                "variant_id": task.variant_id,
-                "generation_fingerprint": task.generation_fingerprint,
-                "repetition": task.repetition,
-                "seed": task.seed,
-            }
-            for task in tasks
-        ]
+        task_identity: list[dict[str, object]] = []
+        for task in tasks:
+            variant = session.get(PromptVariantRecord, task.variant_id)
+            if variant is None:
+                raise RuntimeError(f"task references missing prompt variant: {task.variant_id}")
+            task_identity.append(
+                {
+                    "task_id": task.id,
+                    "ordinal": task.ordinal,
+                    "model_id": task.model_id,
+                    "model_fingerprint": task.model_fingerprint,
+                    "case_id": task.case_id,
+                    "variant_id": task.variant_id,
+                    "mutation_strategy": variant.strategy,
+                    "mutation_parameters": variant.parameters,
+                    "meaning_preserving": variant.meaning_preserving,
+                    "prompt": variant.prompt,
+                    "generation_config": task.generation_config,
+                    "generation_fingerprint": task.generation_fingerprint,
+                    "repetition": task.repetition,
+                    "seed": task.seed,
+                    "evaluator": task.evaluator,
+                }
+            )
         evaluation_outcomes = dict(
             Counter(
                 session.scalars(
@@ -275,6 +297,8 @@ def create_manifest(database: Database, experiment_id: str) -> dict[str, Any]:
         manifest: dict[str, Any] = {
             "manifest_schema_version": MANIFEST_SCHEMA_VERSION,
             "mindtrace_version": __version__,
+            "evaluator_version": EVALUATOR_VERSION,
+            "mutation_engine_version": MUTATION_ENGINE_VERSION,
             "experiment": {
                 "id": experiment.id,
                 "name": experiment.name,
@@ -308,6 +332,7 @@ def create_manifest(database: Database, experiment_id: str) -> dict[str, Any]:
                 "task_states": dict(Counter(task.state for task in tasks)),
                 "evaluation_outcomes": evaluation_outcomes,
                 "task_seed_schedule_fingerprint": seed_schedule_fingerprint,
+                "task_schedule": task_identity,
                 "task_seed_algorithm": "sha256-derived signed-64-bit seed",
                 "runtime_versions": (
                     sorted(set(runtime_versions), key=lambda value: value or "") or [None]
@@ -506,6 +531,20 @@ def _safe_csv_value(value: Any) -> Any:
     if isinstance(value, str) and value.startswith(("=", "+", "-", "@", "\t", "\r")):
         return f"'{value}"
     return value
+
+
+def _safe_endpoint(value: str) -> str | None:
+    try:
+        parsed = urlsplit(value)
+        hostname = parsed.hostname
+        port = parsed.port
+    except ValueError:
+        return None
+    if not parsed.scheme or hostname is None:
+        return None
+    host = f"[{hostname}]" if ":" in hostname else hostname
+    port_suffix = f":{port}" if port is not None else ""
+    return f"{parsed.scheme}://{host}{port_suffix}"
 
 
 def _sha256(value: object) -> str:
