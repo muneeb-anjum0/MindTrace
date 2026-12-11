@@ -43,15 +43,15 @@ def api_request(method: str, path: str, **kwargs: Any) -> Any | None:
         return None
 
 
-def api_collection(path: str) -> list[dict[str, Any]]:
+def api_collection(path: str) -> list[dict[str, Any]] | None:
     page = api_request("GET", path, params={"offset": 0, "limit": 100})
     if page is None:
-        return []
+        return None
     items = list(page["items"])
     for offset in range(100, page["total"], 100):
         page = api_request("GET", path, params={"offset": offset, "limit": 100})
         if page is None:
-            break
+            return None
         items.extend(page["items"])
     return items
 
@@ -82,40 +82,47 @@ models = api_collection("/api/v1/models")
 datasets = api_collection("/api/v1/datasets")
 with model_column:
     st.subheader("Models")
-    st.metric("Registered models", len(models))
+    if models is not None:
+        st.metric("Registered models", len(models))
     if st.button("Discover configured model directories"):
         discovered = api_request("POST", "/api/v1/models/discover")
         if discovered is not None:
             st.success(f"Discovery complete: {discovered['total']} registered models.")
             st.rerun()
-    st.dataframe(
-        [
-            {
-                "ID": item["id"],
-                "Model": item["filename"],
-                "Architecture": item["architecture"],
-                "Compatibility": item["compatibility"],
-            }
-            for item in models
-        ],
-        width="stretch",
-        hide_index=True,
-    )
+    if models is not None:
+        st.dataframe(
+            [
+                {
+                    "ID": item["id"],
+                    "Model": item["filename"],
+                    "Architecture": item["architecture"],
+                    "Compatibility": item["compatibility"],
+                }
+                for item in models
+            ],
+            width="stretch",
+            hide_index=True,
+        )
+        if not models:
+            st.info("No models are registered. Discover models using the button above.")
 with dataset_column:
     st.subheader("Datasets")
-    st.metric("Available dataset versions", len(datasets))
-    st.dataframe(
-        [
-            {
-                "Dataset": f"{item['dataset_id']}@{item['version']}",
-                "Cases": item["case_count"],
-                "Source": item["source"],
-            }
-            for item in datasets
-        ],
-        width="stretch",
-        hide_index=True,
-    )
+    if datasets is not None:
+        st.metric("Available dataset versions", len(datasets))
+        st.dataframe(
+            [
+                {
+                    "Dataset": f"{item['dataset_id']}@{item['version']}",
+                    "Cases": item["case_count"],
+                    "Source": item["source"],
+                }
+                for item in datasets
+            ],
+            width="stretch",
+            hide_index=True,
+        )
+        if not datasets:
+            st.info("No dataset versions are available. Import a dataset or use the bundled seed.")
 
 planning_tab, dataset_tab, experiment_tab = st.tabs(
     ["Plan and submit", "Import dataset", "Experiment results"]
@@ -123,11 +130,16 @@ planning_tab, dataset_tab, experiment_tab = st.tabs(
 
 with planning_tab:
     st.subheader("Create an experiment")
-    if not datasets:
+    if datasets is None:
+        st.info("Dataset versions could not be loaded. Resolve the API error before planning.")
+    elif models is None:
+        st.info("Models could not be loaded. Resolve the API error before planning.")
+    elif not datasets:
         st.info("No dataset is available. Register one in the Import dataset tab.")
     elif not models:
         st.info("No models are registered. Discover models using the button above.")
     else:
+        model_names = {item["id"]: item["filename"] for item in models}
         dataset_options = [
             (item["dataset_id"], item["version"], f"{item['dataset_id']}@{item['version']}")
             for item in datasets
@@ -158,10 +170,8 @@ with planning_tab:
             experiment_name = st.text_input("Experiment name", value="Behavioral comparison")
             model_ids = st.multiselect(
                 "Models",
-                options=[item["id"] for item in models],
-                format_func=lambda model_id: next(
-                    item["filename"] for item in models if item["id"] == model_id
-                ),
+                options=list(model_names),
+                format_func=lambda model_id: model_names[model_id],
             )
             case_ids = st.multiselect("Cases", options=case_options, default=case_options[:1])
             seed = st.number_input("Root seed", min_value=0, value=42, step=1)
@@ -278,21 +288,47 @@ with experiment_tab:
             with right:
                 state = experiment["state"]
                 if state in {"queued", "running"} and st.button("Pause"):
-                    api_request("POST", f"/api/v1/experiments/{experiment_id}/pause")
-                    st.rerun()
+                    transition = api_request(
+                        "POST",
+                        f"/api/v1/experiments/{experiment_id}/pause",
+                    )
+                    if transition is not None:
+                        st.rerun()
                 if state == "paused" and st.button("Resume"):
-                    api_request("POST", f"/api/v1/experiments/{experiment_id}/resume")
-                    st.rerun()
+                    transition = api_request(
+                        "POST",
+                        f"/api/v1/experiments/{experiment_id}/resume",
+                    )
+                    if transition is not None:
+                        st.rerun()
                 if state in {"queued", "running", "pausing"} and st.button("Cancel"):
-                    api_request("POST", f"/api/v1/experiments/{experiment_id}/cancel")
-                    st.rerun()
-            results = api_request(
-                "GET",
-                f"/api/v1/experiments/{experiment_id}/results",
-                params={"limit": 100},
-            )
+                    transition = api_request(
+                        "POST",
+                        f"/api/v1/experiments/{experiment_id}/cancel",
+                    )
+                    if transition is not None:
+                        st.rerun()
+                replay_key = st.text_input(
+                    "Replay idempotency key",
+                    value=st.session_state.setdefault("replay_idempotency_key", uuid.uuid4().hex),
+                )
+                if st.button("Replay experiment"):
+                    replay = api_request(
+                        "POST",
+                        f"/api/v1/experiments/{experiment_id}/replay",
+                        headers={"Idempotency-Key": replay_key},
+                    )
+                    if replay is not None:
+                        st.session_state["experiment_id"] = replay["experiment_id"]
+                        st.session_state["replay_idempotency_key"] = uuid.uuid4().hex
+                        st.success(f"Replay {replay['experiment_id']} is {replay['state']}.")
+                        st.rerun()
+            results = api_collection(f"/api/v1/experiments/{experiment_id}/results")
             if results is not None:
-                st.dataframe(results["items"], width="stretch", hide_index=True)
+                if results:
+                    st.dataframe(results, width="stretch", hide_index=True)
+                else:
+                    st.info("No task results are available yet.")
             statistics = api_request(
                 "GET",
                 f"/api/v1/experiments/{experiment_id}/statistics",
