@@ -93,18 +93,26 @@ def read_gguf_metadata(path: Path) -> dict[str, object]:
 
 def fingerprint(path: Path, cache_dir: Path) -> str:
     cache_dir.mkdir(parents=True, exist_ok=True)
-    cache_path = cache_dir / f"{path.name}.sha256.json"
-    stat = path.stat()
-    cache_key = {"mtime_ns": stat.st_mtime_ns, "size": stat.st_size}
+    resolved_path = path.resolve(strict=True)
+    cache_identity = hashlib.sha256(str(resolved_path).encode("utf-8")).hexdigest()
+    cache_path = cache_dir / f"{cache_identity}.sha256.json"
+    stat = resolved_path.stat()
+    cache_key = {
+        "path": str(resolved_path),
+        "mtime_ns": stat.st_mtime_ns,
+        "ctime_ns": stat.st_ctime_ns,
+        "size": stat.st_size,
+        "inode": stat.st_ino,
+    }
     if cache_path.exists():
         try:
             cached = json.loads(cache_path.read_text())
-            if cached.get("mtime_ns") == stat.st_mtime_ns and cached.get("size") == stat.st_size:
+            if all(cached.get(key) == value for key, value in cache_key.items()):
                 return str(cached["sha256"])
         except (json.JSONDecodeError, OSError, KeyError):
             pass
     digest = hashlib.sha256()
-    with path.open("rb") as stream:
+    with resolved_path.open("rb") as stream:
         for chunk in iter(lambda: stream.read(1024 * 1024), b""):
             digest.update(chunk)
     value = digest.hexdigest()

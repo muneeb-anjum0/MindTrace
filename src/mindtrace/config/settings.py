@@ -9,7 +9,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="MINDTRACE_", env_file=".env", extra="ignore")
 
     database_url: str = "sqlite:///./data/mindtrace.db"
-    model_dirs: list[Path] = Field(default_factory=lambda: [Path("/home/muneebanjum/Model")])
+    model_dirs: list[Path] = Field(default_factory=list)
     llama_server_url: str = "http://127.0.0.1:8080"
     llama_server_binary: Path | None = None
     llama_server_port: int = 8080

@@ -1,14 +1,21 @@
+import os
 from logging.config import fileConfig
 from pathlib import Path
 
 from alembic import context
 from sqlalchemy import engine_from_config, pool
 
+from mindtrace.config.settings import Settings
 from mindtrace.persistence.database import Base
 
 config = context.config
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
+database_url = config.attributes.get("database_url")
+if database_url is None and ("MINDTRACE_DATABASE_URL" in os.environ or Path(".env").is_file()):
+    database_url = Settings().database_url
+if database_url is not None:
+    config.set_main_option("sqlalchemy.url", str(database_url).replace("%", "%%"))
 target_metadata = Base.metadata
 
 

@@ -53,3 +53,68 @@ The server was stopped after verification.
 - Telemetry counts available measurements only; unavailable TTFT remains null.
 - Real GPU verification used CUDA 12.8-compatible packaged binaries and CUDA 12
   shared libraries. System nvcc/CUDA toolkit headers are not installed.
+
+## Phase 1 hardening addendum — 2026-12-11
+
+The original Phase 1 verification record above is preserved. This addendum
+records a separate focused hardening pass before Phase 2.
+
+### Changes
+
+- Replaced the host-path-dependent discovery test with a programmatically
+  generated GGUF fixture. Real inference now lives in a separately marked
+  `integration` test configured through `MINDTRACE_TEST_MODEL`.
+- Existing llama.cpp servers are reused only when `GET /props` reports the
+  requested canonical model path. Missing or unverifiable identity fails
+  closed. MindTrace terminates only the subprocess it started.
+- Fingerprint cache keys now include the canonical model path; cache validity
+  includes size, mtime, ctime and inode.
+- Removed schema creation from `Database`. Startup checks Alembic's schema
+  revision and reports pending or outdated migrations. Run
+  `mindtrace db upgrade` or `uv run alembic upgrade head` explicitly.
+- Packaged Alembic assets and added an explicit migration CLI command for
+  wheel installations. Bootstrap applies migrations after dependency sync.
+- Managed llama.cpp output is continuously drained into a 64 KiB bounded log
+  tail; startup failures include the captured diagnostic tail.
+- Runtime versions are captured from `/props` build information or the
+  executable's `--version` output; unavailable versions remain null.
+- CUDA 12 runtime libraries are a locked optional `cuda` dependency extra;
+  install them with `uv sync --locked --extra cuda`.
+- Removed the model-directory machine path from defaults. It remains in
+  `.env.example`; `.env` is ignored.
+
+### Verification
+
+- Ruff format and lint: passed.
+- Strict Mypy: passed.
+- Pytest: 19 passed, 1 skipped (the opt-in real-model integration case).
+- CPU real-model integration: passed, using
+  `MINDTRACE_TEST_GPU_LAYERS=0`.
+- CUDA real-model integration: passed, using
+  `MINDTRACE_TEST_GPU_LAYERS=99`.
+- Both integration runs used `Qwen3VL-4B-Instruct-Q4_K_M.gguf` with a
+  1024-token context and 32-token output limit on the NVIDIA RTX 5050 Laptop
+  GPU (8151 MiB; driver 620.73.04).
+- The CLI-to-runtime CPU and CUDA inference smoke tests also passed and
+  persisted responses plus runtime build identifiers.
+- CPU llama.cpp version: `1.1.1-dev (build 1, commit 64812a7)`.
+- CUDA llama.cpp version: `1.1.1-dev (build 1, commit 1579b02)`.
+- Optional CUDA Python libraries installed from the locked `cuda` extra:
+  cuBLAS 12.9.3.13, CUDA runtime 12.9.79, NVRTC 12.9.86 and NCCL 2.32.7.
+- Runtime `/props` build identifiers were persisted as `b1-64812a7` (CPU)
+  and `b1-1579b02` (CUDA), rather than the previous generic label.
+- Fresh-database migration and persistence commands passed; Alembic reported
+  revision `1d76c3d761ff` current and `alembic check` found no schema drift.
+- Built wheel and source distribution. Installed the wheel into an isolated
+  Python 3.12 environment, applied migrations with `mindtrace db upgrade`,
+  then verified model listing.
+
+### Remaining limitations
+
+- Real-model integration remains opt-in and is skipped in model-free CI by
+  design. Set the documented environment variables to run it locally.
+- Runtime identity verification requires the llama.cpp `/props` endpoint to
+  expose an absolute `model_path`; runtimes that cannot establish this identity
+  are intentionally rejected.
+- Previously stored telemetry using the generic `llama.cpp` label is retained
+  unchanged because its actual runtime version cannot be reconstructed.

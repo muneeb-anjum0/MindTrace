@@ -3,11 +3,14 @@ from __future__ import annotations
 import json
 import platform
 import subprocess
-from datetime import datetime
+from datetime import UTC, datetime
+from importlib.resources import files
 from pathlib import Path
 from typing import Any, cast
 
 import typer
+from alembic import command as alembic_command
+from alembic.config import Config as AlembicConfig
 from rich.console import Console
 from rich.table import Table
 
@@ -27,14 +30,32 @@ from mindtrace.persistence.repositories import ModelRepository
 app = typer.Typer(help="MindTrace local LLM experimentation platform")
 models_app = typer.Typer(help="Discover and inspect local GGUF models")
 runtime_app = typer.Typer(help="Inspect the local inference runtime")
+database_app = typer.Typer(help="Manage the application database schema")
 app.add_typer(models_app, name="models")
 app.add_typer(runtime_app, name="runtime")
+app.add_typer(database_app, name="db")
 console = Console()
 
 
 def _database() -> Database:
     settings = get_settings()
     return Database(settings.database_url)
+
+
+@database_app.command("upgrade")
+def database_upgrade() -> None:
+    """Apply pending Alembic migrations to the configured database."""
+    settings = get_settings()
+    migration_directory = files("mindtrace").joinpath("migrations")
+    if not migration_directory.is_dir():
+        migration_directory = Path(__file__).resolve().parents[3] / "migrations"
+    if not migration_directory.is_dir():
+        raise typer.BadParameter("MindTrace Alembic migrations are not installed")
+    config = AlembicConfig()
+    config.set_main_option("script_location", str(migration_directory))
+    config.set_main_option("sqlalchemy.url", settings.database_url.replace("%", "%%"))
+    config.attributes["database_url"] = settings.database_url
+    alembic_command.upgrade(config, "head")
 
 
 def _serialize_model(record: Any) -> dict[str, Any]:
@@ -60,7 +81,8 @@ def doctor(
     machine_readable: bool = typer.Option(False, "--json", help="Emit JSON"),
 ) -> None:
     settings = get_settings()
-    binary = LlamaCppAdapter(settings.llama_server_url).resolve_binary()
+    runtime = LlamaCppAdapter(settings.llama_server_url, settings.llama_server_binary)
+    binary = runtime.resolve_binary()
     nvidia = subprocess.run(
         ["nvidia-smi", "--query-gpu=name,memory.total,driver_version", "--format=csv,noheader"],
         capture_output=True,
@@ -73,6 +95,7 @@ def doctor(
         "platform": platform.platform(),
         "llama_server_binary": str(binary) if binary else None,
         "llama_server_url": settings.llama_server_url,
+        "llama_runtime_version": runtime.runtime_version(),
         "database_url": settings.database_url,
         "model_dirs": [str(path) for path in settings.model_dirs],
         "nvidia_smi": nvidia.stdout.strip() if nvidia.returncode == 0 else None,
@@ -222,6 +245,7 @@ def infer(
                 max_tokens=settings.output_token_limit,
                 temperature=0.0,
             )
+            runtime_version = adapter.runtime_version()
         except InferenceError as exc:
             console.print(f"[red]Inference failed:[/red] {exc}")
             raise typer.Exit(code=1) from exc
@@ -235,7 +259,7 @@ def infer(
                 "temperature": 0.0,
                 "max_tokens": settings.output_token_limit,
             },
-            created_at=datetime.now().astimezone(),
+            created_at=datetime.now(UTC),
         )
         session.add(request)
         session.add(
@@ -248,19 +272,19 @@ def infer(
                 first_token_seconds=result.first_token_seconds,
                 throughput=result.throughput,
                 raw=result.raw,
-                created_at=datetime.now().astimezone(),
+                created_at=datetime.now(UTC),
             )
         )
         session.flush()
         session.add(
             ExecutionTelemetry(
                 request_id=result.request_id,
-                runtime_version="llama.cpp",
+                runtime_version=runtime_version,
                 cpu_fallback=settings.gpu_layers <= 0,
                 available_memory_bytes=None,
                 error_class=None,
                 error_message=None,
-                created_at=datetime.now().astimezone(),
+                created_at=datetime.now(UTC),
             )
         )
         session.add(
@@ -269,10 +293,10 @@ def infer(
                 binary_path=str(adapter.resolve_binary())
                 if adapter.resolve_binary() is not None
                 else None,
-                runtime_version="llama.cpp",
+                runtime_version=runtime_version,
                 gpu_layers=settings.gpu_layers,
                 context_size=settings.context_size,
-                created_at=datetime.now().astimezone(),
+                created_at=datetime.now(UTC),
             )
         )
         cast(Any, record).compatibility = (

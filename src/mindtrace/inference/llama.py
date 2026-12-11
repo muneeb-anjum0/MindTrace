@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import shutil
 import subprocess
+import threading
 import time
 import uuid
 from dataclasses import dataclass
@@ -32,6 +33,8 @@ class InferenceResult:
 
 
 class LlamaCppAdapter:
+    LOG_TAIL_LIMIT_BYTES = 64 * 1024
+
     def __init__(
         self,
         server_url: str,
@@ -48,6 +51,10 @@ class LlamaCppAdapter:
         self.context_size = context_size
         self.timeout_seconds = timeout_seconds
         self.process: subprocess.Popen[bytes] | None = None
+        self._owned_model_path: Path | None = None
+        self._log_tail = bytearray()
+        self._log_lock = threading.Lock()
+        self._log_reader: threading.Thread | None = None
 
     def resolve_binary(self) -> Path | None:
         if self.binary is not None:
@@ -72,30 +79,98 @@ class LlamaCppAdapter:
                 response.raise_for_status()
                 payload = response.json()
                 return payload if isinstance(payload, dict) else {"status": "invalid"}
-        except httpx.HTTPError as exc:
+        except (httpx.HTTPError, ValueError) as exc:
             return {"status": "unavailable", "error": str(exc)}
+
+    @property
+    def startup_logs(self) -> str:
+        with self._log_lock:
+            return self._log_tail.decode("utf-8", errors="replace")
+
+    def _capture_logs(self, process: subprocess.Popen[bytes]) -> None:
+        if process.stdout is None:
+            return
+        while chunk := process.stdout.read(4096):
+            with self._log_lock:
+                self._log_tail.extend(chunk)
+                overflow = len(self._log_tail) - self.LOG_TAIL_LIMIT_BYTES
+                if overflow > 0:
+                    del self._log_tail[:overflow]
+
+    def _get_props(self) -> dict[str, Any]:
+        try:
+            with httpx.Client(timeout=3.0) as client:
+                response = client.get(f"{self.server_url}/props")
+                response.raise_for_status()
+                payload = response.json()
+        except (httpx.HTTPError, ValueError) as exc:
+            raise InferenceError(
+                f"cannot verify llama.cpp loaded model through /props: {exc}"
+            ) from exc
+        if not isinstance(payload, dict):
+            raise InferenceError("llama.cpp /props returned an invalid response")
+        return payload
+
+    def _verify_model_identity(self, expected_path: Path) -> None:
+        props = self._get_props()
+        reported_path = props.get("model_path")
+        if not isinstance(reported_path, str) or not reported_path.strip():
+            raise InferenceError("llama.cpp /props did not report a model path")
+        reported = Path(reported_path).expanduser()
+        if not reported.is_absolute():
+            raise InferenceError(
+                f"llama.cpp /props returned an unverifiable relative model path: {reported_path}"
+            )
+        try:
+            actual_path = reported.resolve(strict=True)
+        except OSError as exc:
+            raise InferenceError(
+                f"llama.cpp reported model path cannot be resolved: {reported_path}"
+            ) from exc
+        if actual_path != expected_path:
+            raise InferenceError(
+                f"llama.cpp is serving {actual_path}, but {expected_path} was requested"
+            )
 
     def wait_ready(self, timeout_seconds: float = 30.0) -> bool:
         deadline = time.monotonic() + timeout_seconds
         while time.monotonic() < deadline:
+            if self.process is not None and self.process.poll() is not None:
+                return False
             if self.health().get("status") in ("ok", "healthy"):
                 return True
             time.sleep(0.25)
         return False
 
     def start(self, model_path: Path) -> None:
+        try:
+            expected_path = model_path.expanduser().resolve(strict=True)
+        except OSError as exc:
+            raise InferenceError(f"requested model path does not exist: {model_path}") from exc
+        if not expected_path.is_file():
+            raise InferenceError(f"requested model path is not a file: {expected_path}")
+        if self.process is not None and self._owned_model_path != expected_path:
+            self.stop()
+        if self.wait_ready(timeout_seconds=1.0):
+            try:
+                self._verify_model_identity(expected_path)
+            except InferenceError:
+                if self.process is not None:
+                    self.stop()
+                raise
+            return
+        if self.process is not None:
+            self.stop()
         binary = self.resolve_binary()
         if binary is None:
             raise InferenceError(
                 "llama.cpp server binary not found. Build or install llama.cpp, "
                 "or set MINDTRACE_LLAMA_SERVER_BINARY."
             )
-        if self.wait_ready(timeout_seconds=1.0):
-            return
         command = [
             str(binary),
             "--model",
-            str(model_path),
+            str(expected_path),
             "--host",
             "127.0.0.1",
             "--port",
@@ -105,26 +180,93 @@ class LlamaCppAdapter:
             "--n-gpu-layers",
             str(self.gpu_layers),
         ]
-        self.process = subprocess.Popen(
-            command,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-        )
-        if not self.wait_ready(timeout_seconds=30.0):
-            self.stop()
-            raise InferenceError(
-                "llama.cpp server did not become ready; check model compatibility and runtime logs."
+        try:
+            self.process = subprocess.Popen(
+                command,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                bufsize=0,
             )
+        except OSError as exc:
+            raise InferenceError(f"could not start llama.cpp server: {exc}") from exc
+        self._owned_model_path = expected_path
+        with self._log_lock:
+            self._log_tail.clear()
+        self._log_reader = threading.Thread(
+            target=self._capture_logs,
+            args=(self.process,),
+            name="mindtrace-llama-log-reader",
+            daemon=True,
+        )
+        self._log_reader.start()
+        if not self.wait_ready(timeout_seconds=30.0):
+            return_code = self.process.poll()
+            self.stop()
+            logs = self.startup_logs.strip() or "No runtime output was captured."
+            raise InferenceError(
+                f"llama.cpp server did not become ready (exit code: {return_code}). "
+                f"Runtime output: {logs}"
+            )
+        try:
+            self._verify_model_identity(expected_path)
+        except InferenceError as exc:
+            self.stop()
+            logs = self.startup_logs.strip()
+            detail = f" Runtime output: {logs}" if logs else ""
+            raise InferenceError(
+                f"started server model verification failed: {exc}.{detail}"
+            ) from exc
 
     def stop(self) -> None:
-        if self.process is not None:
-            self.process.terminate()
+        process = self.process
+        if process is not None:
             try:
-                self.process.wait(timeout=10.0)
-            except subprocess.TimeoutExpired:
-                self.process.kill()
-                self.process.wait(timeout=5.0)
-            self.process = None
+                if process.poll() is None:
+                    try:
+                        process.terminate()
+                    except ProcessLookupError:
+                        pass
+                    try:
+                        process.wait(timeout=10.0)
+                    except subprocess.TimeoutExpired:
+                        try:
+                            process.kill()
+                        except ProcessLookupError:
+                            pass
+                        process.wait(timeout=5.0)
+            finally:
+                if self._log_reader is not None:
+                    self._log_reader.join(timeout=1.0)
+                if process.stdout is not None:
+                    process.stdout.close()
+                self._log_reader = None
+                self.process = None
+                self._owned_model_path = None
+
+    def runtime_version(self) -> str | None:
+        try:
+            build_info = self._get_props().get("build_info")
+        except InferenceError:
+            build_info = None
+        if isinstance(build_info, str) and build_info.strip():
+            return build_info.strip()
+        binary = self.resolve_binary()
+        if binary is None:
+            return None
+        try:
+            result = subprocess.run(
+                [str(binary), "--version"],
+                capture_output=True,
+                text=True,
+                timeout=5.0,
+                check=False,
+            )
+        except (OSError, subprocess.SubprocessError):
+            return None
+        if result.returncode != 0:
+            return None
+        version_output = (result.stdout or result.stderr).strip()
+        return version_output.splitlines()[0][:256] if version_output else None
 
     def infer(
         self,
@@ -162,17 +304,32 @@ class LlamaCppAdapter:
             raise InferenceTimeoutError("llama.cpp inference request timed out") from exc
         except httpx.HTTPError as exc:
             raise InferenceError(f"llama.cpp request failed: {exc}") from exc
+        except ValueError as exc:
+            raise InferenceError("llama.cpp returned invalid JSON") from exc
+        if not isinstance(raw, dict):
+            raise InferenceError("llama.cpp returned an invalid inference response")
         duration = time.monotonic() - started
         if endpoint == "/v1/chat/completions":
             choices = raw.get("choices", [])
-            content = choices[0].get("message", {}).get("content", "") if choices else ""
+            if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
+                raise InferenceError("llama.cpp chat response did not contain a completion choice")
+            message = choices[0].get("message")
+            if not isinstance(message, dict) or not isinstance(message.get("content"), str):
+                raise InferenceError("llama.cpp chat response did not contain string content")
+            content = message["content"]
             usage = raw.get("usage", {})
+            if not isinstance(usage, dict):
+                usage = {}
             prompt_tokens = usage.get("prompt_tokens")
             completion_tokens = usage.get("completion_tokens")
         else:
-            content = str(raw.get("content", ""))
+            content = raw.get("content")
+            if not isinstance(content, str):
+                raise InferenceError("llama.cpp completion response did not contain string content")
             prompt_tokens = raw.get("tokens_evaluated")
             completion_tokens = raw.get("tokens_predicted")
+        prompt_tokens = prompt_tokens if isinstance(prompt_tokens, int) else None
+        completion_tokens = completion_tokens if isinstance(completion_tokens, int) else None
         throughput = (
             completion_tokens / duration
             if isinstance(completion_tokens, (int, float)) and duration > 0
