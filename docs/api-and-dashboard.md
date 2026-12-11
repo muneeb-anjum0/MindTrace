@@ -5,7 +5,9 @@ it binds to `127.0.0.1:8000`; OpenAPI documentation is available at
 `/api/v1/docs`. The Streamlit dashboard binds to `127.0.0.1:8501` and uses the
 API rather than opening the database or model files directly.
 
-Apply migrations once, then start the three processes in separate terminals:
+After configuring `.env`, run `uv run python scripts/start-local.py` to migrate
+and start the API, worker and dashboard together. Alternatively, apply migrations
+and start the three processes in separate terminals:
 
 ```bash
 uv run mindtrace db upgrade
@@ -30,7 +32,7 @@ Markdown downloads.
   model runtime validation.
 - `/api/v1/datasets`: list and inspect snapshots; validate or import JSONL.
 - `/api/v1/experiments`: plan, idempotently submit, list, inspect, pause,
-  resume, cancel and fingerprint-checked replay.
+  resume, cancel and fingerprint- and methodology-checked replay.
 - `/api/v1/experiments/{id}/results`, `/statistics`, `/manifest` and `/export`:
   inspect outputs, report statistics, retrieve the immutable manifest and
   download JSON/CSV/Markdown exports limited to 10,000 task rows.
@@ -43,5 +45,5 @@ the worker performs inference outside the HTTP request and the experiment
 remains durable across API and worker restarts.
 
 The API is a single-user local service without authentication. Keep the
-loopback bind unless it is placed behind a separately secured boundary. See
+loopback bind; Host validation rejects non-loopback names. See
 [worker lifecycle](worker-lifecycle.md) for lease and recovery guarantees.

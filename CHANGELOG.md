@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased — engineering audit
+
+- Record planned and observed methodology versions; reject incompatible recovery and replay, and mark legacy provenance unknown.
+- Correct ambiguous evidence-grounded results that retained a numeric score.
+- Leave unverified CPU fallback telemetry unknown instead of inferring it from requested GPU layers.
+- Added a loopback launcher, dashboard replay controls and local benchmark documentation.
+- Made dataset and prompt-variant registration safe under concurrent idempotent submissions.
+- Reused the persisted plan and model fingerprints for same-key retries after local model files change.
+- Reject expired worker leases during heartbeat and task completion; verify recovery after worker interruption.
+- Restrict API Host headers and write Origins to loopback to mitigate DNS rebinding.
+- Add dashboard replay controls and preserve API errors instead of showing failed collection loads as empty data.
+- Return 404 for manifests requested for unknown experiments and cover result/export failure cleanup.
+- Correct numeric tolerance evaluation when a decimal answer contains the expected integer as a substring; increment evaluator version to 1.1.0.
+
 ## Unreleased — application API and dashboard
 
 - Added a versioned FastAPI application for system status, model and dataset
@@ -8,7 +22,7 @@
 - Persist API idempotency keys and request fingerprints through an Alembic
   migration so retried submissions return the existing experiment.
 - Added a Streamlit dashboard for dataset import, experiment planning, lifecycle
-  monitoring, result inspection and exports.
+  monitoring, replay, result inspection and exports.
 - Added a continuous `mindtrace worker start` command that polls the durable
   task queue while preserving singleton worker leasing and sequential inference.
 - Added API request-size, same-origin-write and request-ID middleware and
