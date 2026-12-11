@@ -7,10 +7,13 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 
 from mindtrace.experiments.datasets import DatasetCase, DatasetSnapshot
+from mindtrace.experiments.evaluation import EVALUATOR_VERSION
 from mindtrace.experiments.mutations import (
+    MUTATION_ENGINE_VERSION,
     MutationEngine,
     MutationNotApplicableError,
     PromptVariant,
+    prompt_variant_id,
     stable_seed,
 )
 from mindtrace.experiments.specification import (
@@ -44,6 +47,8 @@ class SkippedMutation:
 class ExperimentPlan:
     specification_fingerprint: str
     dataset_fingerprint: str
+    mutation_engine_version: str
+    evaluator_version: str
     tasks: tuple[PlannedTask, ...]
     skipped_mutations: tuple[SkippedMutation, ...]
     estimated_runtime_seconds: float | None
@@ -125,19 +130,21 @@ def plan_experiment(
     variants: dict[str, list[PromptVariant]] = {}
     skipped: list[SkippedMutation] = []
     for case in cases:
+        baseline_seed = stable_seed(specification.seed, case.case_id, "baseline")
         case_variants = [
             PromptVariant(
-                variant_id=_task_id(
-                    {
-                        "case_id": case.case_id,
-                        "strategy": "baseline",
-                        "prompt": case.baseline_prompt,
-                    }
+                variant_id=prompt_variant_id(
+                    case_id=case.case_id,
+                    strategy="baseline",
+                    prompt=case.baseline_prompt,
+                    seed=baseline_seed,
+                    parameters={},
+                    meaning_preserving=True,
                 ),
                 case_id=case.case_id,
                 strategy="baseline",
                 prompt=case.baseline_prompt,
-                seed=stable_seed(specification.seed, case.case_id, "baseline"),
+                seed=baseline_seed,
                 parameters={},
                 meaning_preserving=True,
             )
@@ -251,6 +258,8 @@ def plan_experiment(
     return ExperimentPlan(
         specification_fingerprint=_fingerprint(specification),
         dataset_fingerprint=dataset.fingerprint(),
+        mutation_engine_version=MUTATION_ENGINE_VERSION,
+        evaluator_version=EVALUATOR_VERSION,
         tasks=tuple(tasks),
         skipped_mutations=tuple(skipped),
         estimated_runtime_seconds=estimated_seconds,

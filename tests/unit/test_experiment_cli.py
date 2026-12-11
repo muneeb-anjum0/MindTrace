@@ -6,10 +6,14 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
+from fastapi.testclient import TestClient
 from typer.testing import CliRunner
 
+from mindtrace.api.dependencies import get_database
+from mindtrace.api.dependencies import get_settings as get_api_settings
+from mindtrace.api.main import create_app
 from mindtrace.cli.main import app
-from mindtrace.config.settings import get_settings
+from mindtrace.config.settings import Settings, get_settings
 from mindtrace.inference.discovery import fingerprint
 from mindtrace.persistence.database import Database, ModelRecord
 
@@ -96,12 +100,47 @@ def test_cli_migrates_database_and_plans_experiment(tmp_path: Path, monkeypatch)
     assert len(experiments) == 1
     assert experiments[0]["name"] == "CLI smoke"
 
+    experiment_id = experiments[0]["experiment_id"]
+    cli_statistics = runner.invoke(
+        app,
+        ["experiment", "stats", experiment_id, "--json"],
+    )
+    application = create_app()
+    application.dependency_overrides[get_database] = lambda: database
+    application.dependency_overrides[get_api_settings] = lambda: Settings(
+        database_url=database_url,
+    )
+    with TestClient(application, base_url="http://127.0.0.1") as client:
+        api_statistics = client.get(f"/api/v1/experiments/{experiment_id}/statistics")
+    application.dependency_overrides.clear()
+
+    assert cli_statistics.exit_code == 0, cli_statistics.output
+    assert api_statistics.status_code == 200
+    assert json.loads(cli_statistics.output) == api_statistics.json()
+
 
 def test_worker_start_command_is_exposed() -> None:
     result = CliRunner().invoke(app, ["worker", "start", "--help"])
 
     assert result.exit_code == 0, result.output
     assert "Continuously claim queued experiment tasks" in result.output
+
+
+def test_dashboard_disables_interactive_prompt_and_usage_telemetry(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import mindtrace.cli.main as cli
+
+    calls: list[list[str]] = []
+    monkeypatch.setattr(cli.subprocess, "run", lambda command, **_kwargs: calls.append(command))
+
+    result = CliRunner().invoke(app, ["dashboard"])
+
+    assert result.exit_code == 0, result.output
+    assert calls
+    assert "--server.headless" in calls[0]
+    assert "--browser.gatherUsageStats" in calls[0]
+    assert calls[0][calls[0].index("--browser.gatherUsageStats") + 1] == "false"
 
 
 def test_worker_start_drains_ready_experiment_and_stops_cleanly(monkeypatch) -> None:
@@ -144,3 +183,46 @@ def test_worker_start_drains_ready_experiment_and_stops_cleanly(monkeypatch) -> 
     assert result.exit_code == 0, result.output
     assert "Worker stopped." in result.output
     assert calls == [("experiment-id", {"wait": False})]
+
+
+def test_worker_continues_after_incompatible_experiment(monkeypatch) -> None:
+    import mindtrace.cli.main as cli
+
+    calls: list[str] = []
+
+    class FakeSession:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return None
+
+        def scalars(self, _statement):
+            return ["legacy", "compatible"]
+
+    class FakeDatabase:
+        def session(self):
+            return FakeSession()
+
+    class FakeWorker:
+        RUNNABLE_EXPERIMENT_STATES = {"queued"}
+
+        def __init__(self, *_args):
+            pass
+
+        def run(self, experiment_id, **_kwargs):
+            calls.append(experiment_id)
+            if experiment_id == "legacy":
+                raise cli.MethodologyIncompatibleError("unknown provenance")
+            return 0
+
+    def interrupt(_seconds):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(cli, "_database", FakeDatabase)
+    monkeypatch.setattr(cli, "ExperimentWorker", FakeWorker)
+    monkeypatch.setattr(cli.time, "sleep", interrupt)
+    result = CliRunner().invoke(app, ["worker", "start"])
+    assert result.exit_code == 0, result.output
+    assert calls == ["legacy", "compatible"]
+    assert "unknown provenance" in result.output

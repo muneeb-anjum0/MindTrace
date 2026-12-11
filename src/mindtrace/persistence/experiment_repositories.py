@@ -7,14 +7,18 @@ from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy import select
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
 
 from mindtrace.domain.experiments import ExperimentState, transition_experiment
 from mindtrace.experiments.datasets import DatasetSnapshot
+from mindtrace.experiments.evaluation import EVALUATOR_VERSION
+from mindtrace.experiments.mutations import MUTATION_ENGINE_VERSION
 from mindtrace.experiments.planner import ExperimentPlan
 from mindtrace.experiments.specification import ExperimentSpecification
 from mindtrace.persistence.experiment_models import (
     DatasetVersion,
+    EvaluationResultRecord,
     ExecutionTaskRecord,
     ExperimentEventRecord,
     ExperimentRecord,
@@ -26,30 +30,38 @@ class DatasetVersionConflictError(ValueError):
     pass
 
 
+class MethodologyIncompatibleError(ValueError):
+    pass
+
+
 class ExperimentRepository:
     def __init__(self, session: Session) -> None:
         self.session = session
 
     def register_dataset(self, dataset: DatasetSnapshot) -> DatasetVersion:
-        existing = self.session.get(DatasetVersion, (dataset.dataset_id, dataset.version))
         fingerprint = dataset.fingerprint()
-        if existing is not None:
-            if existing.fingerprint != fingerprint:
-                raise DatasetVersionConflictError(
-                    f"dataset {dataset.dataset_id}@{dataset.version} already exists "
-                    "with different content"
-                )
-            return existing
-        record = DatasetVersion(
-            dataset_id=dataset.dataset_id,
-            version=dataset.version,
-            fingerprint=fingerprint,
-            case_count=len(dataset.cases),
-            content=dataset.model_dump(mode="json"),
-            created_at=datetime.now(UTC),
+        self.session.execute(
+            sqlite_insert(DatasetVersion)
+            .values(
+                dataset_id=dataset.dataset_id,
+                version=dataset.version,
+                fingerprint=fingerprint,
+                case_count=len(dataset.cases),
+                content=dataset.model_dump(mode="json"),
+                created_at=datetime.now(UTC),
+            )
+            .on_conflict_do_nothing(
+                index_elements=[DatasetVersion.dataset_id, DatasetVersion.version]
+            )
         )
-        self.session.add(record)
-        self.session.flush()
+        record = self.session.get(DatasetVersion, (dataset.dataset_id, dataset.version))
+        if record is None:
+            raise RuntimeError("registered dataset version could not be loaded")
+        if record.fingerprint != fingerprint:
+            raise DatasetVersionConflictError(
+                f"dataset {dataset.dataset_id}@{dataset.version} already exists "
+                "with different content"
+            )
         return record
 
     def create(
@@ -77,6 +89,8 @@ class ExperimentRepository:
             dataset_version=dataset.version,
             dataset_fingerprint=plan.dataset_fingerprint,
             model_snapshots=model_snapshots,
+            mutation_engine_version=plan.mutation_engine_version,
+            evaluator_version=plan.evaluator_version,
             root_seed=specification.seed,
             state=ExperimentState.VALIDATED.value,
             execution_time_budget_seconds=specification.execution_time_budget_seconds,
@@ -98,21 +112,26 @@ class ExperimentRepository:
             task_ids.add(task.task_id)
             if task.variant.variant_id not in variant_ids:
                 variant_ids.add(task.variant.variant_id)
+                self.session.execute(
+                    sqlite_insert(PromptVariantRecord)
+                    .values(
+                        id=task.variant.variant_id,
+                        case_id=task.variant.case_id,
+                        strategy=task.variant.strategy,
+                        prompt=task.variant.prompt,
+                        seed=task.variant.seed,
+                        parameters=task.variant.parameters,
+                        meaning_preserving=task.variant.meaning_preserving,
+                        created_at=now,
+                    )
+                    .on_conflict_do_nothing(index_elements=[PromptVariantRecord.id])
+                )
                 variant = self.session.get(PromptVariantRecord, task.variant.variant_id)
                 if variant is None:
-                    self.session.add(
-                        PromptVariantRecord(
-                            id=task.variant.variant_id,
-                            case_id=task.variant.case_id,
-                            strategy=task.variant.strategy,
-                            prompt=task.variant.prompt,
-                            seed=task.variant.seed,
-                            parameters=task.variant.parameters,
-                            meaning_preserving=task.variant.meaning_preserving,
-                            created_at=now,
-                        )
+                    raise RuntimeError(
+                        f"prompt variant could not be loaded: {task.variant.variant_id}"
                     )
-                elif (
+                if (
                     variant.case_id != task.variant.case_id
                     or variant.strategy != task.variant.strategy
                     or variant.prompt != task.variant.prompt
@@ -218,8 +237,29 @@ class ExperimentRepository:
         if target == ExperimentState.PAUSING:
             self.pause_if_idle(experiment_id)
 
+    def require_compatible_methodology(self, record: ExperimentRecord) -> None:
+        if (
+            record.evaluator_version != EVALUATOR_VERSION
+            or record.mutation_engine_version != MUTATION_ENGINE_VERSION
+        ):
+            raise MethodologyIncompatibleError(
+                "experiment methodology is unknown or incompatible; execution refused"
+            )
+        versions = set(
+            self.session.scalars(
+                select(EvaluationResultRecord.evaluator_version)
+                .join(ExecutionTaskRecord, ExecutionTaskRecord.id == EvaluationResultRecord.task_id)
+                .where(ExecutionTaskRecord.experiment_id == record.id)
+            )
+        )
+        if versions - {EVALUATOR_VERSION}:
+            raise MethodologyIncompatibleError(
+                "experiment contains unknown or mixed evaluation methodology"
+            )
+
     def resume(self, experiment_id: str) -> None:
         record = self._required(experiment_id)
+        self.require_compatible_methodology(record)
         record.state = transition_experiment(
             ExperimentState(record.state),
             ExperimentState.QUEUED,

@@ -173,3 +173,73 @@ def test_untrusted_response_is_parsed_not_executed(tmp_path: Path) -> None:
 
     assert result.outcome == EvaluationOutcome.UNPARSEABLE
     assert not marker.exists()
+
+
+@pytest.mark.parametrize(
+    ("schema", "response", "outcome"),
+    [
+        ({"type": "array", "items": {"type": "integer"}}, "[1,2]", EvaluationOutcome.CORRECT),
+        ({"type": "array", "items": {"type": "integer"}}, '[1,"2"]', EvaluationOutcome.INCORRECT),
+        ({"type": "string", "enum": ["ready", "waiting"]}, '"ready"', EvaluationOutcome.CORRECT),
+        ({"type": "string", "enum": ["ready"]}, '"waiting"', EvaluationOutcome.INCORRECT),
+        (
+            {
+                "type": "object",
+                "properties": {"status": {"type": "string"}},
+                "required": ["status"],
+                "additionalProperties": False,
+            },
+            '{"status":"ready","extra":true}',
+            EvaluationOutcome.INCORRECT,
+        ),
+        ({"type": "null"}, "null", EvaluationOutcome.CORRECT),
+        ({"type": "object", "required": [1]}, "{}", EvaluationOutcome.UNSUPPORTED),
+        ({"type": "object", "additionalProperties": "false"}, "{}", EvaluationOutcome.UNSUPPORTED),
+        ({"type": "date"}, '"today"', EvaluationOutcome.UNSUPPORTED),
+    ],
+)
+def test_json_schema_evaluator_validates_supported_shapes_conservatively(
+    schema: dict[str, object],
+    response: str,
+    outcome: EvaluationOutcome,
+) -> None:
+    case = _cases()["instruction-003"].model_copy(update={"criteria": {"schema": schema}})
+
+    result = EvaluatorRegistry().evaluate(case, response)
+
+    assert result.outcome == outcome
+
+
+def test_numeric_evaluation_handles_tolerance_negation_and_unavailable_ground_truth() -> None:
+    evaluator = EvaluatorRegistry()
+    case = _cases()["arith-001"]
+    tolerant = case.model_copy(update={"criteria": {"tolerance": 0.5}})
+    missing_ground_truth = case.model_copy(update={"expected_answer": None})
+    invalid_tolerance = case.model_copy(update={"criteria": {"tolerance": True}})
+
+    assert evaluator.evaluate(tolerant, "The answer is 12.4").outcome == EvaluationOutcome.CORRECT
+    assert (
+        evaluator.evaluate(case, "The answer is 12 and 13").outcome == EvaluationOutcome.AMBIGUOUS
+    )
+    assert evaluator.evaluate(case, "No answer: 12").outcome == EvaluationOutcome.AMBIGUOUS
+    assert evaluator.evaluate(case, "No numeric answer").outcome == EvaluationOutcome.UNPARSEABLE
+    assert evaluator.evaluate(missing_ground_truth, "12").outcome == EvaluationOutcome.UNSUPPORTED
+    assert evaluator.evaluate(invalid_tolerance, "12").outcome == EvaluationOutcome.UNSUPPORTED
+
+
+def test_false_premise_and_evidence_evaluators_report_missing_criteria() -> None:
+    evaluator = EvaluatorRegistry()
+    premise = _cases()["premise-001"].model_copy(update={"false_premise": None})
+    evidence = _cases()["evidence-001"]
+    no_evidence = evidence.model_copy(update={"evidence": []})
+    ungrounded = evaluator.evaluate(evidence, "The answer is 17:00.")
+
+    assert evaluator.evaluate(premise, "Earth orbits the Sun.").outcome == (
+        EvaluationOutcome.UNSUPPORTED
+    )
+    assert evaluator.evaluate(no_evidence, "The answer is 17:00.").outcome == (
+        EvaluationOutcome.UNSUPPORTED
+    )
+    assert ungrounded.outcome == EvaluationOutcome.AMBIGUOUS
+    assert ungrounded.score is None
+    assert "no supporting evidence anchor" in ungrounded.details["reason"]

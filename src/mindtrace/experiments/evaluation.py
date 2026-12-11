@@ -11,7 +11,7 @@ from typing import Any
 
 from mindtrace.experiments.datasets import DatasetCase
 
-EVALUATOR_VERSION = "1.0.0"
+EVALUATOR_VERSION = "1.1.0"
 
 
 class EvaluationOutcome(StrEnum):
@@ -367,7 +367,25 @@ class EvaluatorRegistry:
                 evidence=[lexical_matches[0]],
                 details={"comparison": "curated lexical numeric answer"},
             )
-        if not lexical_matches and _answer_is_mentioned(response, accepted_text):
+        number_pattern = (
+            r"(?<![\w.])[+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?"
+            r"(?:[eE][+-]?\d+)?"
+        )
+        mentioned_numeric_answers = {
+            parsed for answer in accepted_text if (parsed := _parse_decimal(answer)) is not None
+        }
+        response_numeric_answers = {
+            parsed
+            for value in re.findall(number_pattern, response)
+            if (parsed := _parse_decimal(value)) is not None
+        }
+        mentioned_textual_answers = [
+            answer for answer in accepted_text if _parse_decimal(answer) is None
+        ]
+        if not lexical_matches and (
+            _answer_is_mentioned(response, mentioned_textual_answers)
+            or bool(mentioned_numeric_answers & response_numeric_answers)
+        ):
             return _result(
                 case.evaluator,
                 EvaluationOutcome.AMBIGUOUS,
@@ -379,10 +397,6 @@ class EvaluatorRegistry:
                 EvaluationOutcome.AMBIGUOUS,
                 details={"reason": "response matches multiple accepted numeric answers"},
             )
-        number_pattern = (
-            r"(?<![\w.])[+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?"
-            r"(?:[eE][+-]?\d+)?"
-        )
         explicit_segments = _explicit_answer_segments(response)
         if any(
             re.match(r"(?i)^\s*(?:no|not|never|incorrect|wrong)\b", segment)
@@ -553,7 +567,13 @@ class EvaluatorRegistry:
         return EvaluationResult(
             evaluator=case.evaluator,
             outcome=outcome,
-            score=1.0 if outcome == EvaluationOutcome.CORRECT else result.score,
+            score=(
+                1.0
+                if outcome == EvaluationOutcome.CORRECT
+                else 0.0
+                if outcome == EvaluationOutcome.INCORRECT
+                else None
+            ),
             extracted_answer=result.extracted_answer,
             evidence=(
                 [case.evidence, *result.evidence] if outcome == EvaluationOutcome.CORRECT else []

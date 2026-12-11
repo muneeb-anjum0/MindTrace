@@ -18,3 +18,9 @@
 - The real two-model comparison is a small integration smoke test, not a
   benchmark or a claim about general model quality. Statistical results should
   be interpreted using the documented case-level methods and sample sizes.
+
+- Requested GPU layers do not establish actual device offload. New CPU fallback
+  telemetry is null until a verified observation is available; older stored
+  fallback flags were inferred from configuration and are not reliable evidence.
+- Historical methodology versions may be unknown; those experiments cannot be
+  resumed or replayed as equivalent under the current methodology.
