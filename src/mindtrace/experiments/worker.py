@@ -61,7 +61,7 @@ class Evaluator(Protocol):
     def evaluate(self, case: DatasetCase, response: str) -> EvaluationResult: ...
 
 
-ProviderFactory = Callable[[Path, int], InferenceProvider]
+ProviderFactory = Callable[[Path, int, float], InferenceProvider]
 
 
 @dataclass(frozen=True)
@@ -75,6 +75,7 @@ class TaskContext:
     prompt: str
     generation_config: dict[str, int | float]
     context_size: int
+    request_timeout_seconds: float
 
 
 class ExperimentWorker:
@@ -152,6 +153,7 @@ class ExperimentWorker:
             self.lease_seconds,
         )
         request_id: str | None = None
+        context: TaskContext | None = None
         inference_completed = False
         try:
             context = self._load_context(task_id)
@@ -237,6 +239,7 @@ class ExperimentWorker:
                 task_id,
                 exc,
                 request_id,
+                context=context,
                 record_runtime_error=not inference_completed,
             )
         except Exception as exc:
@@ -244,6 +247,7 @@ class ExperimentWorker:
                 task_id,
                 exc,
                 request_id,
+                context=context,
                 record_runtime_error=not inference_completed,
             )
             raise
@@ -256,13 +260,16 @@ class ExperimentWorker:
         error: Exception,
         request_id: str | None,
         *,
+        context: TaskContext | None,
         record_runtime_error: bool,
     ) -> None:
         with self.database.session() as session:
             queue = TaskQueue(session)
             if request_id is not None and record_runtime_error:
-                runtime_version = (
-                    self._provider.runtime_version() if self._provider is not None else None
+                provider = self._provider
+                runtime_version = provider.runtime_version() if provider is not None else None
+                binary = (
+                    provider.resolve_binary() if isinstance(provider, LlamaCppAdapter) else None
                 )
                 queue.record_inference_error(
                     self.worker_id,
@@ -270,6 +277,12 @@ class ExperimentWorker:
                     error,
                     runtime_version=runtime_version,
                     cpu_fallback=self.settings.gpu_layers <= 0,
+                    server_url=self.settings.llama_server_url,
+                    binary_path=str(binary) if binary is not None else None,
+                    gpu_layers=self.settings.gpu_layers,
+                    context_size=(
+                        context.context_size if context is not None else self.settings.context_size
+                    ),
                 )
             initial_backoff, max_backoff = self._retry_policy(task_id)
             queue.fail(
@@ -319,6 +332,7 @@ class ExperimentWorker:
                 prompt=variant.prompt,
                 generation_config=task.generation_config,
                 context_size=specification.context_size,
+                request_timeout_seconds=specification.request_timeout_seconds,
             )
 
     def _provider_for(self, context: TaskContext) -> InferenceProvider:
@@ -335,6 +349,7 @@ class ExperimentWorker:
         provider = self.provider_factory(
             context.model_path,
             context.context_size,
+            context.request_timeout_seconds,
         )
         try:
             provider.start(context.model_path)
@@ -345,14 +360,19 @@ class ExperimentWorker:
         self._provider_model_id = context.task.model_id
         return provider
 
-    def _llama_provider(self, _model_path: Path, context_size: int) -> InferenceProvider:
+    def _llama_provider(
+        self,
+        _model_path: Path,
+        context_size: int,
+        request_timeout_seconds: float,
+    ) -> InferenceProvider:
         return LlamaCppAdapter(
             self.settings.llama_server_url,
             self.settings.llama_server_binary,
             self.settings.llama_server_port,
             self.settings.gpu_layers,
             context_size,
-            self.settings.inference_timeout_seconds,
+            request_timeout_seconds,
         )
 
     def _close_provider(self) -> None:

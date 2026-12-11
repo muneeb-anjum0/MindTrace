@@ -25,6 +25,7 @@ from mindtrace.persistence.database import (
     InferenceRequest,
     InferenceResponse,
     ModelRecord,
+    RuntimeConfiguration,
 )
 from mindtrace.persistence.experiment_models import (
     EvaluationResultRecord,
@@ -116,6 +117,7 @@ def _create_experiment(
     *,
     max_attempts: int = 1,
     queue_experiment: bool = True,
+    request_timeout_seconds: float = 120.0,
 ) -> str:
     dataset: DatasetSnapshot = load_jsonl(SEED_DATASET, dataset_id="core", version="1.0.0")
     spec = ExperimentSpecification.model_validate(
@@ -128,6 +130,7 @@ def _create_experiment(
             "model_ids": ["model-a"],
             "seed": 3,
             "repetitions": 1,
+            "request_timeout_seconds": request_timeout_seconds,
             "retry_policy": {
                 "max_attempts": max_attempts,
                 "initial_backoff_seconds": 0.0,
@@ -177,12 +180,19 @@ def test_worker_persists_inference_evaluation_and_measured_telemetry(
     model_path = tmp_path / "fake-model.gguf"
     model_path.write_bytes(b"portable fake model fixture")
     cache_dir = tmp_path / "fingerprints"
-    experiment_id = _create_experiment(database, model_path, cache_dir)
+    experiment_id = _create_experiment(
+        database,
+        model_path,
+        cache_dir,
+        request_timeout_seconds=37.0,
+    )
     provider = FakeProvider("Mars")
     created_providers: list[FakeProvider] = []
+    provider_timeouts: list[float] = []
 
-    def factory(_path: Path, _context_size: int) -> InferenceProvider:
+    def factory(_path: Path, _context_size: int, timeout: float) -> InferenceProvider:
         created_providers.append(provider)
+        provider_timeouts.append(timeout)
         return provider
 
     worker = ExperimentWorker(
@@ -199,6 +209,7 @@ def test_worker_persists_inference_evaluation_and_measured_telemetry(
     assert provider.started_paths == [model_path.resolve()]
     assert provider.stopped
     assert len(created_providers) == 1
+    assert provider_timeouts == [37.0]
     with database.session() as session:
         task = session.scalar(select(ExecutionTaskRecord))
         assert task is not None
@@ -215,6 +226,10 @@ def test_worker_persists_inference_evaluation_and_measured_telemetry(
         assert telemetry is not None
         assert telemetry.runtime_version == "fake-runtime 1.0"
         assert telemetry.available_memory_bytes is None
+        runtime_configuration = session.scalar(select(RuntimeConfiguration))
+        assert runtime_configuration is not None
+        assert runtime_configuration.request_id == telemetry.request_id
+        assert runtime_configuration.context_size == 2048
 
 
 def test_worker_rejects_experiment_that_has_not_been_queued(tmp_path: Path) -> None:
@@ -247,7 +262,7 @@ def test_worker_retries_inference_errors_and_records_each_attempt(tmp_path: Path
     worker = ExperimentWorker(
         database,
         Settings(_env_file=None, gpu_layers=0),
-        provider_factory=lambda _path, _context: provider,
+        provider_factory=lambda _path, _context, _timeout: provider,
         worker_id="worker-retry",
         fingerprint_cache_dir=cache_dir,
     )
@@ -277,7 +292,7 @@ def test_evaluation_retry_reuses_persisted_inference_response(tmp_path: Path) ->
     worker = ExperimentWorker(
         database,
         Settings(_env_file=None, gpu_layers=0),
-        provider_factory=lambda _path, _context: provider,
+        provider_factory=lambda _path, _context, _timeout: provider,
         evaluator=evaluator,
         worker_id="worker-evaluation-retry",
         fingerprint_cache_dir=cache_dir,
@@ -318,7 +333,7 @@ def test_failed_runtime_startup_is_persisted_without_fake_success(
     worker = ExperimentWorker(
         database,
         Settings(_env_file=None, gpu_layers=0),
-        provider_factory=lambda _path, _context: provider,
+        provider_factory=lambda _path, _context, _timeout: provider,
         worker_id="worker-start-failure",
         fingerprint_cache_dir=cache_dir,
     )
@@ -337,6 +352,10 @@ def test_failed_runtime_startup_is_persisted_without_fake_success(
         telemetry = session.scalar(select(ExecutionTelemetry))
         assert telemetry is not None
         assert telemetry.error_class == "InferenceError"
+        runtime_configuration = session.scalar(select(RuntimeConfiguration))
+        assert runtime_configuration is not None
+        assert runtime_configuration.request_id == telemetry.request_id
+        assert runtime_configuration.runtime_version is None
 
 
 def test_manifest_is_immutable_and_exports_are_atomic_and_csv_safe(
@@ -351,19 +370,49 @@ def test_manifest_is_immutable_and_exports_are_atomic_and_csv_safe(
     provider = FakeProvider(malicious_csv)
     worker = ExperimentWorker(
         database,
-        Settings(_env_file=None, gpu_layers=0),
-        provider_factory=lambda _path, _context: provider,
+        Settings(
+            _env_file=None,
+            gpu_layers=0,
+            llama_server_url="http://127.0.0.1:8080",
+        ),
+        provider_factory=lambda _path, _context, _timeout: provider,
         worker_id="worker-export",
         fingerprint_cache_dir=cache_dir,
     )
     worker.run(experiment_id)
+    with database.session() as session:
+        session.add(
+            RuntimeConfiguration(
+                request_id=None,
+                server_url="http://127.0.0.1:9999",
+                binary_path=None,
+                runtime_version="unrelated-runtime",
+                gpu_layers=0,
+                context_size=1024,
+                created_at=datetime.now(UTC),
+            )
+        )
+        session.commit()
 
     manifest = create_manifest(database, experiment_id)
-    assert manifest["manifest_schema_version"] == 1
+    assert manifest["manifest_schema_version"] == 2
     assert manifest["dataset"]["case_count"] == 48
     assert manifest["execution"]["evaluation_outcomes"] == {"incorrect": 1}
     assert manifest["execution"]["runtime_versions"] == ["fake-runtime 1.0"]
     assert manifest["execution"]["runtime_configurations"][0]["context_size"] == 2048
+    assert manifest["execution"]["runtime_configurations"][0]["endpoint"] == (
+        "http://127.0.0.1:8080"
+    )
+    assert len(manifest["execution"]["runtime_configurations"]) == 1
+    assert manifest["evaluator_version"] == "1.0.0"
+    assert manifest["mutation_engine_version"] == "1.0.0"
+    task_schedule = manifest["execution"]["task_schedule"]
+    assert len(task_schedule) == 1
+    assert task_schedule[0]["ordinal"] == 0
+    assert task_schedule[0]["prompt"] == "Which planet is commonly called the Red Planet?"
+    assert (
+        manifest["execution"]["runtime_configurations"][0]["task_id"] == task_schedule[0]["task_id"]
+    )
     assert create_manifest(database, experiment_id) == manifest
     with database.session() as session:
         stored = session.scalar(select(ExperimentManifestRecord))

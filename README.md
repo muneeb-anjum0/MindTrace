@@ -8,7 +8,9 @@ Phase 2 adds reproducible, model-local experiments on top of the Phase 1
 foundation. It includes versioned JSONL datasets, deterministic experiment
 planning, durable task execution, local inference, evaluation, statistics,
 manifests and JSON/CSV exports. See [the Phase 2 guide](docs/phases/phase-02.md)
-for the workflow and current verification record.
+for the workflow and current verification record, and the
+[statistical methodology](docs/statistical-methodology.md) for metrics and
+comparison assumptions.
 
 ## Requirements
 

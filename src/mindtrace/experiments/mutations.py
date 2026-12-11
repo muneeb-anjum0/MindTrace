@@ -7,6 +7,8 @@ from dataclasses import dataclass
 from mindtrace.experiments.datasets import DatasetCase
 from mindtrace.experiments.specification import MutationSelection
 
+MUTATION_ENGINE_VERSION = "1.0.0"
+
 
 @dataclass(frozen=True)
 class PromptVariant:
