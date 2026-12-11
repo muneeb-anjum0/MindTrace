@@ -271,6 +271,12 @@ def _load_jsonl_text(source: str, dataset_id: str, version: str) -> DatasetSnaps
                 parse_float=_parse_finite_json_float,
             )
             case = DatasetCase.model_validate(value)
+            if case.evaluator == "false_premise_rejection" and not (
+                case.expected_answer or case.accepted_answers
+            ):
+                raise ValueError(
+                    "answer-based evaluators require expected_answer or accepted_answers"
+                )
         except (ValueError, ValidationError) as exc:
             raise DatasetValidationError(
                 f"invalid dataset row at line {line_number}: {exc}"
