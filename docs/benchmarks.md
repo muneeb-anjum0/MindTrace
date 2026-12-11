@@ -12,7 +12,7 @@ Measured 2026-12-12 on Intel Core 5 210H, NVIDIA RTX 5050 Laptop GPU (8,151 MiB)
 
 The throughput includes prompt processing and HTTP request overhead; it is **not decode-only throughput**. Startup includes server launch and model loading, and is not included in the warm request latency. The two runtime builds differ, so this is not an isolated GPU speedup comparison. In a separate CUDA smoke with the same model and requested offload, `nvidia-smi` attributed 2,746 MiB GPU memory to the owned server process. A requested GPU layer count alone does not prove offload.
 
-The same CPU run's synthetic application fixture used four queued tasks and no model inference for application timing. Median in-process `/health/live` latency was 1.028 ms; four-task planning 0.893 ms; queue claim 1.965 ms; statistics aggregation 0.544 ms; JSON export 3.020 ms. Evaluation throughput was 53,019 evaluations/s over 12 calls to one simple case. These figures are fixture-specific, not network or production workload results. Queue enqueue was one observation (7.276 ms). Recovery and persistence have not been separately benchmarked.
+The same CPU run's synthetic application fixture used four queued tasks and no model inference for application timing. Median in-process `/health/live` latency was 1.028 ms; four-task planning 0.893 ms; queue claim 1.965 ms; statistics aggregation 0.544 ms; JSON export 3.020 ms. Evaluation throughput was 53,019 evaluations/s over 12 calls to one simple case. These figures are fixture-specific, not network or production workload results. Queue enqueue was one observation (7.276 ms). 
 
 Reproduce from the repository with the appropriate local server path and model path:
 
@@ -23,3 +23,19 @@ MINDTRACE_LLAMA_SERVER_BINARY=/path/to/llama-server uv run python scripts/benchm
 ```
 
 For CUDA use `--backend cuda --gpu-layers 99` and configure the runtime's shared-library search path. Confirm GPU use independently. No model or driver was installed or changed for these measurements.
+
+## Persistence and lease recovery
+
+On the same machine on 2026-12-12, the synthetic fixture was extended to time
+the SQLite response, telemetry and runtime-configuration persistence transaction
+and the transaction that recovers and reclaims an expired task lease. Five
+measured samples followed one warm-up. Median persistence time was **1.073 ms**
+(range 0.976–1.113 ms); median expired-lease recovery and claim was **2.766 ms**
+(range 2.681–3.298 ms). The fixture used one-case experiments, synthetic
+responses, and deliberately set lease expiry in the database; fixture creation
+and simulated expiry were outside the measured intervals. This is not an
+end-to-end process-crash recovery benchmark and does not include inference.
+
+```bash
+uv run python scripts/benchmark.py --samples 5 --warmups 1 --output benchmark.json
+```

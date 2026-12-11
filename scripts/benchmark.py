@@ -30,6 +30,7 @@ from mindtrace.experiments.statistics import EvaluationObservation, analyze
 from mindtrace.inference.discovery import fingerprint
 from mindtrace.inference.llama import InferenceResult, LlamaCppAdapter
 from mindtrace.persistence.database import Database, ModelRecord
+from mindtrace.persistence.experiment_models import ExecutionTaskRecord, WorkerLeaseRecord
 from mindtrace.persistence.experiment_repositories import ExperimentRepository
 from mindtrace.persistence.task_queue import TaskQueue
 
@@ -188,6 +189,7 @@ def _benchmark_application(samples: int, warmups: int) -> dict[str, Any]:
         eval_elapsed = sum(evaluation_measurements)
 
         queue_claims: list[float] = []
+        persistence_timings: list[float] = []
         worker_id = "benchmark-worker"
         for index in range(task_count):
             claim_started = time.perf_counter()
@@ -212,6 +214,7 @@ def _benchmark_application(samples: int, warmups: int) -> dict[str, Any]:
                     prompt=case.baseline_prompt,
                     generation_config={"max_tokens": 16, "temperature": 0.0, "top_p": 1.0},
                 )
+                persistence_started = time.perf_counter()
                 queue.persist_inference(
                     worker_id,
                     task_id,
@@ -232,6 +235,7 @@ def _benchmark_application(samples: int, warmups: int) -> dict[str, Any]:
                     gpu_layers=0,
                     context_size=1024,
                 )
+                persistence_timings.append(time.perf_counter() - persistence_started)
                 result = evaluator.evaluate(case, synthetic_response)
                 queue.complete(
                     worker_id,
@@ -244,6 +248,44 @@ def _benchmark_application(samples: int, warmups: int) -> dict[str, Any]:
                     evidence=result.evidence,
                     details=result.details,
                 )
+
+        # Measure only the expired-lease recovery and re-claim transaction. Fixture
+        # creation and simulated expiry are deliberately outside the timed region.
+        recovery_timings: list[float] = []
+        recovery_spec = _specification(dataset, 1).model_copy(
+            update={
+                "retry_policy": specification.retry_policy.model_copy(update={"max_attempts": 2})
+            }
+        )
+        recovery_plan = plan_experiment(recovery_spec, dataset, dataset_fingerprint)
+        for index in range(task_count):
+            with database.session() as session:
+                repository = ExperimentRepository(session)
+                recovery_id = repository.create(recovery_spec, dataset, recovery_plan)
+                repository.queue(recovery_id)
+                session.commit()
+            with database.session() as session:
+                recovery_task = TaskQueue(session).claim_next(
+                    f"old-{index}", experiment_id=recovery_id
+                )
+            if recovery_task is None:
+                raise RuntimeError("recovery fixture could not claim task")
+            with database.session() as session:
+                task = session.get(ExecutionTaskRecord, recovery_task)
+                lease = session.get(WorkerLeaseRecord, 1)
+                if task is None or lease is None:
+                    raise RuntimeError("recovery fixture lost task or lease")
+                task.lease_expires_at = 0
+                lease.expires_at = 0
+                session.commit()
+            started = time.perf_counter()
+            with database.session() as session:
+                recovered = TaskQueue(session).claim_next(f"new-{index}", experiment_id=recovery_id)
+            recovery_timings.append(time.perf_counter() - started)
+            if recovered != recovery_task:
+                raise RuntimeError("expired task was not recovered")
+            with database.session() as session:
+                TaskQueue(session).mark_cancelled(f"new-{index}", recovery_task)
 
         observations = [
             EvaluationObservation(
@@ -300,6 +342,8 @@ def _benchmark_application(samples: int, warmups: int) -> dict[str, Any]:
                 "duration_seconds": queue_enqueue_seconds,
             },
             "queue_claim": _summary(queue_claims[warmups:]),
+            "persist_response_and_telemetry": _summary(persistence_timings[warmups:]),
+            "expired_lease_recovery_and_claim": _summary(recovery_timings[warmups:]),
             "evaluation": {
                 **_summary(evaluation_measurements),
                 "evaluations_per_second": (
