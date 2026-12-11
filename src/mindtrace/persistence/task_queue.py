@@ -119,6 +119,10 @@ class TaskQueue:
                     else:
                         repository.refresh_terminal_state(current_experiment.id)
                 return None
+            task_experiment = self.session.get(ExperimentRecord, task.experiment_id)
+            if task_experiment is None:
+                raise RuntimeError(f"task references missing experiment: {task.experiment_id}")
+            ExperimentRepository(self.session).require_compatible_methodology(task_experiment)
             task.state = transition_task(TaskState(task.state), TaskState.CLAIMED).value
             task.attempt_count += 1
             task.worker_id = worker_id
@@ -163,6 +167,7 @@ class TaskQueue:
                 .where(
                     WorkerLeaseRecord.id == 1,
                     WorkerLeaseRecord.owner_id == worker_id,
+                    WorkerLeaseRecord.expires_at > now_epoch,
                 )
                 .values(
                     expires_at=now_epoch + lease_seconds,
@@ -176,6 +181,7 @@ class TaskQueue:
                     ExecutionTaskRecord.id == task_id,
                     ExecutionTaskRecord.worker_id == worker_id,
                     ExecutionTaskRecord.state.in_(self.ACTIVE_STATES),
+                    ExecutionTaskRecord.lease_expires_at > now_epoch,
                 )
                 .values(
                     lease_expires_at=now_epoch + lease_seconds,
@@ -259,7 +265,7 @@ class TaskQueue:
         result: InferenceResult,
         *,
         runtime_version: str | None,
-        cpu_fallback: bool,
+        cpu_fallback: bool | None,
         server_url: str,
         binary_path: str | None,
         gpu_layers: int,
@@ -321,7 +327,7 @@ class TaskQueue:
         error: Exception,
         *,
         runtime_version: str | None,
-        cpu_fallback: bool,
+        cpu_fallback: bool | None,
         server_url: str,
         binary_path: str | None,
         gpu_layers: int,
@@ -366,6 +372,15 @@ class TaskQueue:
             task.inference_response_id = response_id
             task.updated_at = now
 
+    def record_evaluation_methodology(
+        self, worker_id: str, task_id: str, version: str | None
+    ) -> None:
+        with self.session.begin():
+            task = self._owned_task(worker_id, task_id)
+            if task.state != TaskState.EVALUATING.value:
+                raise ValueError(f"task {task_id} is not evaluating")
+            self._attempt(task).evaluator_version = version
+
     def complete(
         self,
         worker_id: str,
@@ -377,6 +392,7 @@ class TaskQueue:
         extracted_answer: str | None,
         evidence: list[str],
         details: dict[str, Any],
+        evaluator_version: str | None = None,
     ) -> None:
         now = datetime.now(UTC)
         with self.session.begin():
@@ -388,6 +404,7 @@ class TaskQueue:
             )
             values = {
                 "evaluator": evaluator,
+                "evaluator_version": evaluator_version,
                 "outcome": outcome,
                 "score": score,
                 "extracted_answer": extracted_answer,
@@ -408,6 +425,7 @@ class TaskQueue:
             task.finished_at = now
             attempt = self._attempt(task)
             attempt.state = TaskState.SUCCEEDED.value
+            attempt.evaluator_version = evaluator_version
             attempt.finished_at = now
             self._release_lease(worker_id)
             self.session.flush()
@@ -556,6 +574,19 @@ class TaskQueue:
             raise ValueError(f"unknown execution task ID: {task_id}")
         if task.worker_id != worker_id or task.state not in self.ACTIVE_STATES:
             raise WorkerLeaseLostError(f"worker {worker_id} does not own active task {task_id}")
+        now_epoch = datetime.now(UTC).timestamp()
+        lease = self.session.get(WorkerLeaseRecord, 1)
+        if (
+            lease is None
+            or lease.owner_id != worker_id
+            or lease.expires_at is None
+            or lease.expires_at <= now_epoch
+            or task.lease_expires_at is None
+            or task.lease_expires_at <= now_epoch
+        ):
+            raise WorkerLeaseLostError(
+                f"worker {worker_id} has an expired lease for task {task_id}"
+            )
         return task
 
     def _attempt(self, task: ExecutionTaskRecord) -> ExecutionAttemptRecord:

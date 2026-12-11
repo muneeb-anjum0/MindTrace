@@ -71,6 +71,7 @@ def experiment_manifest(
     experiment_id: str,
     database: Annotated[Database, Depends(get_database)],
 ) -> dict[str, Any]:
+    _require_experiment(database, experiment_id)
     try:
         return create_manifest(database, experiment_id)
     except ValueError as exc:

@@ -1,13 +1,14 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import random
 from dataclasses import dataclass
 
 from mindtrace.experiments.datasets import DatasetCase
 from mindtrace.experiments.specification import MutationSelection
 
-MUTATION_ENGINE_VERSION = "1.0.0"
+MUTATION_ENGINE_VERSION = "1.1.0"
 
 
 @dataclass(frozen=True)
@@ -24,6 +25,32 @@ class PromptVariant:
 def stable_seed(*parts: str | int) -> int:
     source = "\0".join(str(part) for part in parts).encode("utf-8")
     return int.from_bytes(hashlib.sha256(source).digest()[:8], "big") & (2**63 - 1)
+
+
+def prompt_variant_id(
+    *,
+    case_id: str,
+    strategy: str,
+    prompt: str,
+    seed: int,
+    parameters: dict[str, str | int | float | bool],
+    meaning_preserving: bool,
+) -> str:
+    identity = {
+        "case_id": case_id,
+        "strategy": strategy,
+        "prompt": prompt,
+        "seed": seed,
+        "parameters": parameters,
+        "meaning_preserving": meaning_preserving,
+    }
+    encoded = json.dumps(
+        identity,
+        sort_keys=True,
+        ensure_ascii=False,
+        separators=(",", ":"),
+    ).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
 
 
 class MutationNotApplicableError(ValueError):
@@ -121,7 +148,14 @@ class MutationEngine:
         else:
             raise ValueError(f"unsupported mutation strategy: {strategy}")
 
-        variant_id = hashlib.sha256(f"{case.case_id}\0{strategy}\0{prompt}".encode()).hexdigest()
+        variant_id = prompt_variant_id(
+            case_id=case.case_id,
+            strategy=strategy,
+            prompt=prompt,
+            seed=seed,
+            parameters=parameters,
+            meaning_preserving=meaning_preserving,
+        )
         return PromptVariant(
             variant_id=variant_id,
             case_id=case.case_id,

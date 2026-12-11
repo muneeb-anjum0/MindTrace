@@ -79,6 +79,32 @@ def test_each_supported_mutation_is_deterministic_and_preserves_auditable_metada
     assert {variant.strategy for variant in variants} == set(strategies)
 
 
+def test_prompt_variant_identity_includes_seed_and_parameters() -> None:
+    dataset = load_jsonl(SEED_DATASET, dataset_id="core", version="1.0.0")
+    case = dataset.select(["fact-001"])[0]
+    engine = MutationEngine()
+
+    default_parameters = engine.apply(
+        case,
+        MutationSelection(strategy="paraphrasing"),
+        seed=123,
+    )
+    explicit_parameters = engine.apply(
+        case,
+        MutationSelection(strategy="paraphrasing", parameters={"style": "direct"}),
+        seed=123,
+    )
+    different_seed = engine.apply(
+        case,
+        MutationSelection(strategy="paraphrasing"),
+        seed=124,
+    )
+
+    assert default_parameters.prompt == explicit_parameters.prompt
+    assert default_parameters.variant_id != explicit_parameters.variant_id
+    assert default_parameters.variant_id != different_seed.variant_id
+
+
 def test_inapplicable_mutation_is_explicit() -> None:
     dataset = load_jsonl(SEED_DATASET, dataset_id="core", version="1.0.0")
     case = dataset.select(["fact-001"])[0]

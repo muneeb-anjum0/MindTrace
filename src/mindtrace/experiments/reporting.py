@@ -19,8 +19,7 @@ from sqlalchemy import select, text
 
 from mindtrace import __version__
 from mindtrace.experiments.datasets import DatasetSnapshot
-from mindtrace.experiments.evaluation import EVALUATOR_VERSION, EvaluationOutcome
-from mindtrace.experiments.mutations import MUTATION_ENGINE_VERSION
+from mindtrace.experiments.evaluation import EvaluationOutcome
 from mindtrace.experiments.statistics import AnalysisReport, EvaluationObservation, analyze
 from mindtrace.persistence.database import (
     Database,
@@ -40,7 +39,7 @@ from mindtrace.persistence.experiment_models import (
     PromptVariantRecord,
 )
 
-MANIFEST_SCHEMA_VERSION = 2
+MANIFEST_SCHEMA_VERSION = 3
 
 
 def analysis_report(database: Database, experiment_id: str) -> AnalysisReport:
@@ -159,9 +158,19 @@ def create_manifest(database: Database, experiment_id: str) -> dict[str, Any]:
                 ExperimentManifestRecord.experiment_id == experiment_id
             )
         )
-        if existing is not None:
-            return existing.manifest
         experiment = session.get(ExperimentRecord, experiment_id)
+        if existing is not None:
+            if experiment is not None and existing.schema_version < 3:
+                # Old manifests labeled versions at export time, not at execution.
+                return {
+                    **existing.manifest,
+                    "evaluator_version": None,
+                    "mutation_engine_version": None,
+                    "legacy_methodology_notice": (
+                        "Legacy labels are unverified; original manifest remains stored."
+                    ),
+                }
+            return existing.manifest
         if experiment is None:
             raise ValueError(f"unknown experiment ID: {experiment_id}")
         if experiment.state not in {"completed", "completed_with_errors", "cancelled", "failed"}:
@@ -289,6 +298,14 @@ def create_manifest(database: Database, experiment_id: str) -> dict[str, Any]:
                 )
             )
         )
+        evaluator_versions = list(
+            session.scalars(
+                select(EvaluationResultRecord.evaluator_version)
+                .join(ExecutionTaskRecord, ExecutionTaskRecord.id == EvaluationResultRecord.task_id)
+                .where(ExecutionTaskRecord.experiment_id == experiment_id)
+            )
+        )
+        known_versions = sorted({version for version in evaluator_versions if version is not None})
         seed_schedule_fingerprint = _sha256(task_identity)
         revision: str = cast(
             str,
@@ -298,8 +315,25 @@ def create_manifest(database: Database, experiment_id: str) -> dict[str, Any]:
         manifest: dict[str, Any] = {
             "manifest_schema_version": MANIFEST_SCHEMA_VERSION,
             "mindtrace_version": __version__,
-            "evaluator_version": EVALUATOR_VERSION,
-            "mutation_engine_version": MUTATION_ENGINE_VERSION,
+            "evaluator_version": (
+                known_versions[0]
+                if len(known_versions) == 1 and None not in evaluator_versions
+                else None
+            ),
+            "mutation_engine_version": experiment.mutation_engine_version,
+            "evaluation_provenance": {
+                "planned_version": experiment.evaluator_version,
+                "versions": known_versions,
+                "unknown_count": evaluator_versions.count(None),
+                "matches_plan": (
+                    experiment.evaluator_version is not None
+                    and all(
+                        version == experiment.evaluator_version for version in evaluator_versions
+                    )
+                ),
+                "mixed": len(known_versions) > 1
+                or (bool(known_versions) and None in evaluator_versions),
+            },
             "experiment": {
                 "id": experiment.id,
                 "name": experiment.name,

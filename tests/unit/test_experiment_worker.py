@@ -8,11 +8,11 @@ from pathlib import Path
 import pytest
 from alembic import command
 from alembic.config import Config
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 
 from mindtrace.config.settings import Settings
 from mindtrace.experiments.datasets import DatasetSnapshot, load_jsonl
-from mindtrace.experiments.evaluation import EvaluationResult, EvaluatorRegistry
+from mindtrace.experiments.evaluation import EVALUATOR_VERSION, EvaluationResult, EvaluatorRegistry
 from mindtrace.experiments.planner import plan_experiment
 from mindtrace.experiments.reporting import create_manifest, export_results
 from mindtrace.experiments.specification import ExperimentSpecification
@@ -33,6 +33,7 @@ from mindtrace.persistence.experiment_models import (
     ExecutionTaskRecord,
     ExperimentManifestRecord,
     ExperimentRecord,
+    WorkerLeaseRecord,
 )
 from mindtrace.persistence.experiment_repositories import ExperimentRepository
 
@@ -118,6 +119,7 @@ def _create_experiment(
     max_attempts: int = 1,
     queue_experiment: bool = True,
     request_timeout_seconds: float = 120.0,
+    repetitions: int = 1,
 ) -> str:
     dataset: DatasetSnapshot = load_jsonl(SEED_DATASET, dataset_id="core", version="1.0.0")
     spec = ExperimentSpecification.model_validate(
@@ -129,7 +131,7 @@ def _create_experiment(
             "case_ids": ["fact-001"],
             "model_ids": ["model-a"],
             "seed": 3,
-            "repetitions": 1,
+            "repetitions": repetitions,
             "request_timeout_seconds": request_timeout_seconds,
             "retry_policy": {
                 "max_attempts": max_attempts,
@@ -225,6 +227,7 @@ def test_worker_persists_inference_evaluation_and_measured_telemetry(
         telemetry = session.scalar(select(ExecutionTelemetry))
         assert telemetry is not None
         assert telemetry.runtime_version == "fake-runtime 1.0"
+        assert telemetry.cpu_fallback is None
         assert telemetry.available_memory_bytes is None
         runtime_configuration = session.scalar(select(RuntimeConfiguration))
         assert runtime_configuration is not None
@@ -358,6 +361,82 @@ def test_failed_runtime_startup_is_persisted_without_fake_success(
         assert runtime_configuration.runtime_version is None
 
 
+def test_worker_interruption_recovers_after_lease_expiry(tmp_path: Path) -> None:
+    database = _database(tmp_path)
+    model_path = tmp_path / "interrupted-model.gguf"
+    model_path.write_bytes(b"interrupted model fixture")
+    cache_dir = tmp_path / "fingerprints"
+    experiment_id = _create_experiment(
+        database,
+        model_path,
+        cache_dir,
+        max_attempts=2,
+    )
+
+    class InterruptingProvider(FakeProvider):
+        def infer(
+            self,
+            prompt: str,
+            *,
+            chat_template_available: bool,
+            max_tokens: int,
+            temperature: float,
+            top_p: float,
+            seed: int,
+            request_id: str,
+        ) -> InferenceResult:
+            self.inference_calls += 1
+            raise KeyboardInterrupt
+
+    interrupted_provider = InterruptingProvider("unused")
+    interrupted_worker = ExperimentWorker(
+        database,
+        Settings(_env_file=None, gpu_layers=0),
+        provider_factory=lambda _path, _context, _timeout: interrupted_provider,
+        worker_id="worker-interrupted",
+        fingerprint_cache_dir=cache_dir,
+    )
+
+    with pytest.raises(KeyboardInterrupt):
+        interrupted_worker.run(experiment_id, wait=False)
+    assert interrupted_provider.stopped
+    with database.session() as session:
+        task = session.scalar(select(ExecutionTaskRecord))
+        assert task is not None
+        assert task.state == "running"
+        assert task.attempt_count == 1
+        assert task.inference_response_id is None
+        session.execute(
+            update(WorkerLeaseRecord).where(WorkerLeaseRecord.id == 1).values(expires_at=0)
+        )
+        session.execute(
+            update(ExecutionTaskRecord)
+            .where(ExecutionTaskRecord.id == task.id)
+            .values(lease_expires_at=0)
+        )
+        session.commit()
+
+    recovery_provider = FakeProvider("Mars")
+    recovery_worker = ExperimentWorker(
+        database,
+        Settings(_env_file=None, gpu_layers=0),
+        provider_factory=lambda _path, _context, _timeout: recovery_provider,
+        worker_id="worker-recovery",
+        fingerprint_cache_dir=cache_dir,
+    )
+    assert recovery_worker.run(experiment_id, wait=False) == 1
+    _assert_experiment_state(database, experiment_id, "completed")
+    assert recovery_provider.inference_calls == 1
+    with database.session() as session:
+        attempts = list(
+            session.scalars(
+                select(ExecutionAttemptRecord).order_by(ExecutionAttemptRecord.attempt_number)
+            )
+        )
+        assert [attempt.state for attempt in attempts] == ["retryable_failure", "succeeded"]
+        assert session.scalar(select(func.count()).select_from(InferenceResponse)) == 1
+
+
 def test_manifest_is_immutable_and_exports_are_atomic_and_csv_safe(
     tmp_path: Path,
 ) -> None:
@@ -395,7 +474,7 @@ def test_manifest_is_immutable_and_exports_are_atomic_and_csv_safe(
         session.commit()
 
     manifest = create_manifest(database, experiment_id)
-    assert manifest["manifest_schema_version"] == 2
+    assert manifest["manifest_schema_version"] == 3
     assert manifest["dataset"]["case_count"] == 48
     assert manifest["execution"]["evaluation_outcomes"] == {"incorrect": 1}
     assert manifest["execution"]["runtime_versions"] == ["fake-runtime 1.0"]
@@ -404,8 +483,8 @@ def test_manifest_is_immutable_and_exports_are_atomic_and_csv_safe(
         "http://127.0.0.1:8080"
     )
     assert len(manifest["execution"]["runtime_configurations"]) == 1
-    assert manifest["evaluator_version"] == "1.0.0"
-    assert manifest["mutation_engine_version"] == "1.0.0"
+    assert manifest["evaluator_version"] == EVALUATOR_VERSION
+    assert manifest["mutation_engine_version"] == "1.1.0"
     task_schedule = manifest["execution"]["task_schedule"]
     assert len(task_schedule) == 1
     assert task_schedule[0]["ordinal"] == 0
@@ -432,3 +511,209 @@ def test_manifest_is_immutable_and_exports_are_atomic_and_csv_safe(
     with csv_path.open(encoding="utf-8", newline="") as file:
         row = next(csv.DictReader(file))
     assert row["response"] == "'" + malicious_csv
+
+
+def test_methodology_provenance_survives_upgrade_and_rejects_resume(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from mindtrace.persistence import experiment_repositories
+
+    database = _database(tmp_path)
+    model = tmp_path / "model.gguf"
+    model.write_bytes(b"provenance")
+    experiment_id = _create_experiment(database, model, tmp_path / "cache")
+    with database.session() as session:
+        record = session.get(ExperimentRecord, experiment_id)
+        assert record is not None
+        assert record.evaluator_version == EVALUATOR_VERSION
+        assert record.mutation_engine_version == "1.1.0"
+    monkeypatch.setattr(experiment_repositories, "EVALUATOR_VERSION", "future-version")
+    worker = ExperimentWorker(database, Settings(_env_file=None, gpu_layers=0))
+    with pytest.raises(ValueError, match="methodology is unknown or incompatible"):
+        worker.run(experiment_id, wait=False)
+    with database.session() as session:
+        task = session.scalar(select(ExecutionTaskRecord))
+        assert task is not None and task.attempt_count == 0
+    monkeypatch.undo()
+    provider = FakeProvider("Paris")
+    worker = ExperimentWorker(
+        database,
+        Settings(_env_file=None, gpu_layers=0),
+        provider_factory=lambda *_: provider,
+        fingerprint_cache_dir=tmp_path / "cache",
+    )
+    assert worker.run(experiment_id) == 1
+    monkeypatch.setattr(experiment_repositories, "EVALUATOR_VERSION", "future-version")
+    manifest = create_manifest(database, experiment_id)
+    assert manifest["evaluator_version"] == EVALUATOR_VERSION
+    assert manifest["evaluation_provenance"]["versions"] == [EVALUATOR_VERSION]
+
+
+def test_legacy_unknown_methodology_cannot_resume_and_is_not_relabelled(tmp_path: Path) -> None:
+    database = _database(tmp_path)
+    model = tmp_path / "model.gguf"
+    model.write_bytes(b"legacy")
+    experiment_id = _create_experiment(database, model, tmp_path / "cache")
+    with database.session() as session:
+        record = session.get(ExperimentRecord, experiment_id)
+        assert record is not None
+        record.evaluator_version = None
+        record.mutation_engine_version = None
+        session.commit()
+    with pytest.raises(ValueError, match="methodology is unknown or incompatible"):
+        ExperimentWorker(database, Settings(_env_file=None)).run(experiment_id, wait=False)
+    with database.session() as session:
+        record = session.get(ExperimentRecord, experiment_id)
+        assert record is not None
+        record.state = "cancelled"
+        session.commit()
+    manifest = create_manifest(database, experiment_id)
+    assert manifest["evaluator_version"] is None
+    assert manifest["mutation_engine_version"] is None
+
+
+def test_evaluation_version_mismatch_is_reported(tmp_path: Path) -> None:
+    database = _database(tmp_path)
+    model = tmp_path / "model.gguf"
+    model.write_bytes(b"mixed versions")
+    experiment_id = _create_experiment(database, model, tmp_path / "cache")
+    worker = ExperimentWorker(
+        database,
+        Settings(_env_file=None, gpu_layers=0),
+        provider_factory=lambda *_: FakeProvider("Paris"),
+        fingerprint_cache_dir=tmp_path / "cache",
+    )
+    assert worker.run(experiment_id) == 1
+    with database.session() as session:
+        result = session.scalar(select(EvaluationResultRecord))
+        assert result is not None
+        result.evaluator_version = "different-version"
+        session.commit()
+    manifest = create_manifest(database, experiment_id)
+    assert manifest["evaluator_version"] == "different-version"
+    assert manifest["evaluation_provenance"]["planned_version"] == EVALUATOR_VERSION
+    assert manifest["evaluation_provenance"]["matches_plan"] is False
+
+
+def test_provenance_migration_preserves_legacy_experiment_without_guessing(tmp_path: Path) -> None:
+    database = _database(tmp_path)
+    model = tmp_path / "model.gguf"
+    model.write_bytes(b"migration")
+    experiment_id = _create_experiment(database, model, tmp_path / "cache")
+    database.engine.dispose()
+    config = Config(str(ROOT / "alembic.ini"))
+    config.set_main_option("script_location", str(ROOT / "migrations"))
+    config.attributes["database_url"] = f"sqlite:///{tmp_path / 'worker.db'}"
+    command.downgrade(config, "4a61d229b2f3")
+    command.upgrade(config, "head")
+    migrated = Database(f"sqlite:///{tmp_path / 'worker.db'}")
+    with migrated.session() as session:
+        experiment = session.get(ExperimentRecord, experiment_id)
+        assert experiment is not None
+        assert experiment.state == "queued"
+        assert experiment.evaluator_version is None
+        assert experiment.mutation_engine_version is None
+        assert session.scalar(select(ExecutionTaskRecord)) is not None
+
+
+def test_mixed_results_are_explicit_and_block_further_execution(tmp_path: Path) -> None:
+    database = _database(tmp_path)
+    model = tmp_path / "model.gguf"
+    model.write_bytes(b"mixed methodology")
+    experiment_id = _create_experiment(database, model, tmp_path / "cache", repetitions=3)
+    worker = ExperimentWorker(
+        database,
+        Settings(_env_file=None, gpu_layers=0),
+        provider_factory=lambda *_: FakeProvider("Paris"),
+        fingerprint_cache_dir=tmp_path / "cache",
+    )
+    assert worker.run(experiment_id, max_tasks=2) == 2
+    with database.session() as session:
+        results = list(
+            session.scalars(select(EvaluationResultRecord).order_by(EvaluationResultRecord.id))
+        )
+        assert len(results) == 2
+        results[0].evaluator_version = "older-version"
+        session.commit()
+    with pytest.raises(ValueError, match="unknown or mixed evaluation methodology"):
+        worker.run(experiment_id, wait=False)
+    with database.session() as session:
+        repository = ExperimentRepository(session)
+        repository.cancel(experiment_id)
+        session.commit()
+    manifest = create_manifest(database, experiment_id)
+    assert manifest["evaluator_version"] is None
+    assert manifest["evaluation_provenance"]["mixed"] is True
+    assert set(manifest["evaluation_provenance"]["versions"]) == {
+        EVALUATOR_VERSION,
+        "older-version",
+    }
+
+
+def test_legacy_manifest_labels_are_masked_without_rewriting_storage(tmp_path: Path) -> None:
+    database = _database(tmp_path)
+    model = tmp_path / "model.gguf"
+    model.write_bytes(b"legacy manifest")
+    experiment_id = _create_experiment(database, model, tmp_path / "cache")
+    old_manifest = {
+        "manifest_schema_version": 2,
+        "evaluator_version": "unverified-old-label",
+        "mutation_engine_version": "unverified-old-label",
+    }
+    with database.session() as session:
+        record = session.get(ExperimentRecord, experiment_id)
+        assert record is not None
+        record.evaluator_version = None
+        record.mutation_engine_version = None
+        record.state = "cancelled"
+        session.add(
+            ExperimentManifestRecord(
+                experiment_id=experiment_id,
+                schema_version=2,
+                fingerprint="old-fingerprint",
+                manifest=old_manifest,
+                created_at=datetime.now(UTC),
+            )
+        )
+        session.commit()
+    exposed = create_manifest(database, experiment_id)
+    assert exposed["evaluator_version"] is None
+    assert exposed["mutation_engine_version"] is None
+    assert "unverified" in exposed["legacy_methodology_notice"]
+    with database.session() as session:
+        stored = session.scalar(select(ExperimentManifestRecord))
+        assert stored is not None
+        assert stored.manifest == old_manifest
+        assert stored.fingerprint == "old-fingerprint"
+
+
+def test_telemetry_migration_preserves_existing_values_and_allows_unknown(tmp_path: Path) -> None:
+    database = _database(tmp_path)
+    model = tmp_path / "model.gguf"
+    model.write_bytes(b"telemetry migration")
+    experiment_id = _create_experiment(database, model, tmp_path / "cache")
+    worker = ExperimentWorker(
+        database,
+        Settings(_env_file=None, gpu_layers=0),
+        provider_factory=lambda *_: FakeProvider("Mars"),
+        fingerprint_cache_dir=tmp_path / "cache",
+    )
+    assert worker.run(experiment_id) == 1
+    with database.session() as session:
+        telemetry = session.scalar(select(ExecutionTelemetry))
+        assert telemetry is not None and telemetry.cpu_fallback is None
+        telemetry.cpu_fallback = True
+        session.commit()
+    database.engine.dispose()
+    config = Config(str(ROOT / "alembic.ini"))
+    config.set_main_option("script_location", str(ROOT / "migrations"))
+    config.attributes["database_url"] = f"sqlite:///{tmp_path / 'worker.db'}"
+    command.downgrade(config, "b317c19642a0")
+    command.upgrade(config, "head")
+    migrated = Database(f"sqlite:///{tmp_path / 'worker.db'}")
+    with migrated.session() as session:
+        telemetry = session.scalar(select(ExecutionTelemetry))
+        assert telemetry is not None and telemetry.cpu_fallback is True
+        telemetry.cpu_fallback = None
+        session.commit()

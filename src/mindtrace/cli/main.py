@@ -39,7 +39,10 @@ from mindtrace.persistence.database import (
     RuntimeConfiguration,
 )
 from mindtrace.persistence.experiment_models import DatasetVersion, ExperimentRecord
-from mindtrace.persistence.experiment_repositories import ExperimentRepository
+from mindtrace.persistence.experiment_repositories import (
+    ExperimentRepository,
+    MethodologyIncompatibleError,
+)
 from mindtrace.persistence.repositories import ModelRepository
 
 app = typer.Typer(help="MindTrace local LLM experimentation platform")
@@ -197,6 +200,7 @@ def worker_start(
     worker = ExperimentWorker(database, settings)
     runnable_states = sorted(ExperimentWorker.RUNNABLE_EXPERIMENT_STATES)
     console.print("Starting the durable experiment worker; press Ctrl-C to stop.")
+    reported_incompatible: set[str] = set()
     try:
         while True:
             with database.session() as session:
@@ -207,9 +211,15 @@ def worker_start(
                         .order_by(ExperimentRecord.created_at, ExperimentRecord.id)
                     )
                 )
-            processed = sum(
-                worker.run(experiment_id, wait=False) for experiment_id in experiment_ids
-            )
+            processed = 0
+            for experiment_id in experiment_ids:
+                try:
+                    processed += worker.run(experiment_id, wait=False)
+                    reported_incompatible.discard(experiment_id)
+                except MethodologyIncompatibleError as exc:
+                    if experiment_id not in reported_incompatible:
+                        console.print(f"Experiment {experiment_id} cannot run: {exc}")
+                        reported_incompatible.add(experiment_id)
             if processed == 0:
                 time.sleep(poll_interval_seconds)
     except KeyboardInterrupt:
@@ -438,7 +448,7 @@ def infer(
             ExecutionTelemetry(
                 request_id=result.request_id,
                 runtime_version=runtime_version,
-                cpu_fallback=settings.gpu_layers <= 0,
+                cpu_fallback=None,
                 available_memory_bytes=None,
                 error_class=None,
                 error_message=None,
@@ -856,6 +866,10 @@ def dashboard() -> None:
             settings.host,
             "--server.port",
             str(settings.dashboard_port),
+            "--server.headless",
+            "true",
+            "--browser.gatherUsageStats",
+            "false",
         ],
         check=True,
     )

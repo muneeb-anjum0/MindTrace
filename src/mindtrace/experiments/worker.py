@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 
 from mindtrace.config.settings import Settings
 from mindtrace.experiments.datasets import DatasetCase, DatasetSnapshot
-from mindtrace.experiments.evaluation import EvaluationResult, EvaluatorRegistry
+from mindtrace.experiments.evaluation import EVALUATOR_VERSION, EvaluationResult, EvaluatorRegistry
 from mindtrace.experiments.specification import ExperimentSpecification
 from mindtrace.inference.discovery import fingerprint
 from mindtrace.inference.llama import (
@@ -211,7 +211,7 @@ class ExperimentWorker:
                         task_id,
                         result,
                         runtime_version=runtime_version,
-                        cpu_fallback=self.settings.gpu_layers <= 0,
+                        cpu_fallback=None,
                         server_url=self.settings.llama_server_url,
                         binary_path=str(binary) if binary is not None else None,
                         gpu_layers=self.settings.gpu_layers,
@@ -220,12 +220,20 @@ class ExperimentWorker:
                 response_content = result.content
 
             heartbeat.check()
+            evaluator_version = (
+                EVALUATOR_VERSION if type(self.evaluator) is EvaluatorRegistry else None
+            )
+            with self.database.session() as session:
+                TaskQueue(session).record_evaluation_methodology(
+                    self.worker_id, task_id, evaluator_version
+                )
             evaluated = self.evaluator.evaluate(context.case, response_content)
             with self.database.session() as session:
                 TaskQueue(session).complete(
                     self.worker_id,
                     task_id,
                     evaluator=evaluated.evaluator,
+                    evaluator_version=evaluator_version,
                     outcome=evaluated.outcome.value,
                     score=evaluated.score,
                     extracted_answer=evaluated.extracted_answer,
@@ -276,7 +284,7 @@ class ExperimentWorker:
                     task_id,
                     error,
                     runtime_version=runtime_version,
-                    cpu_fallback=self.settings.gpu_layers <= 0,
+                    cpu_fallback=None,
                     server_url=self.settings.llama_server_url,
                     binary_path=str(binary) if binary is not None else None,
                     gpu_layers=self.settings.gpu_layers,

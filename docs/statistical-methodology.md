@@ -4,6 +4,15 @@ MindTrace reports descriptive evaluation outcomes and matched comparisons. It
 does not calculate a universal intelligence score or treat inference failures
 as incorrect answers.
 
+## Answer evaluation
+
+Evaluators use task-specific curated criteria. Numeric answers are parsed as
+finite decimals and compared with the configured non-negative tolerance;
+multiple distinct numeric values, negated answers, and unresolved mentions
+remain ambiguous rather than being scored as correct by substring matching.
+Lexical alternatives must be curated in the dataset. Changes to evaluator
+behavior increment the evaluator version recorded in new manifests.
+
 ## Outcomes and denominators
 
 Each task has one evaluator outcome: `correct`, `incorrect`, `ambiguous`,
@@ -63,3 +72,21 @@ every interpretation.
 Meaning-preserving paraphrase/formatting interventions and
 meaning-changing/pressure interventions are labeled separately. They answer
 different questions and should not be pooled into one causal estimate.
+
+## Methodology provenance and legacy records
+
+New plans persist the mutation engine and intended evaluator versions. Each
+completed evaluation records its actual evaluator version; attempts record the
+version when evaluation begins. Manifests distinguish the planned version,
+observed versions, unknown results, and mismatches. Workers refuse to resume
+when planned methodology is unknown or incompatible, or prior evaluation
+provenance is unknown or inconsistent with the installed evaluator. API replay
+also rejects unknown, mixed, or incompatible methodology.
+
+The provenance migration leaves pre-existing records unknown rather than
+inferring versions from the installed package. Existing historical manifests
+are retained in the database, but their methodology labels were generated at
+manifest creation time and cannot establish what actually ran. Responses for
+legacy manifests therefore mask those unverified labels. Historical results are
+not re-evaluated or rewritten. Experiments with unknown provenance cannot be
+resumed or replayed under a claim of methodological equivalence.

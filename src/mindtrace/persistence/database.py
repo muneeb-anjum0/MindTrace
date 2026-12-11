@@ -99,7 +99,7 @@ class ExecutionTelemetry(Base):
     id = Column(Integer, primary_key=True, autoincrement=True)
     request_id = Column(String, ForeignKey("inference_requests.id"), nullable=False)
     runtime_version = Column(String)
-    cpu_fallback = Column(Boolean, nullable=False)
+    cpu_fallback = Column(Boolean, nullable=True)
     available_memory_bytes = Column(Integer)
     error_class = Column(String)
     error_message = Column(Text)

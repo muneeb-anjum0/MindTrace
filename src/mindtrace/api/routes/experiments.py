@@ -20,6 +20,8 @@ from mindtrace.api.schemas import (
 )
 from mindtrace.domain.experiments import StateTransitionError, TaskState
 from mindtrace.experiments.datasets import DatasetSnapshot
+from mindtrace.experiments.evaluation import EVALUATOR_VERSION
+from mindtrace.experiments.mutations import MUTATION_ENGINE_VERSION
 from mindtrace.experiments.reporting import create_manifest
 from mindtrace.experiments.service import (
     ExperimentService,
@@ -36,7 +38,10 @@ from mindtrace.persistence.experiment_models import (
     ExperimentRecord,
     PromptVariantRecord,
 )
-from mindtrace.persistence.experiment_repositories import ExperimentRepository
+from mindtrace.persistence.experiment_repositories import (
+    ExperimentRepository,
+    MethodologyIncompatibleError,
+)
 
 router = APIRouter()
 _TERMINAL_TASK_STATES = {
@@ -145,6 +150,20 @@ def create_experiment(
     service: Annotated[ExperimentService, Depends(get_experiment_service)],
 ) -> ExperimentSubmissionResponse:
     try:
+        existing = service.lookup_submission(
+            idempotency_key,
+            request.specification,
+            over_budget_approved=request.approve_over_budget,
+        )
+        if existing is not None:
+            experiment_id, state, prepared = existing
+            response.status_code = 200
+            return ExperimentSubmissionResponse(
+                experiment_id=experiment_id,
+                state=state,
+                created=False,
+                plan=_plan_summary(prepared, request.approve_over_budget),
+            )
         prepared = service.prepare(
             request.specification,
             allow_over_budget=request.approve_over_budget,
@@ -378,6 +397,8 @@ def _transition(
                     else None
                 ),
             )
+    except MethodologyIncompatibleError as exc:
+        raise APIError(409, "methodology_incompatible", str(exc)) from exc
     except StateTransitionError as exc:
         raise APIError(409, "invalid_lifecycle_transition", str(exc)) from exc
     except ValueError as exc:
@@ -434,6 +455,26 @@ def replay_experiment(
             expected_models = dict(original.model_snapshots)
             expected_dataset = original.dataset_fingerprint
             approved = original.over_budget_approved
+            versions = set(
+                session.scalars(
+                    select(EvaluationResultRecord.evaluator_version)
+                    .join(
+                        ExecutionTaskRecord,
+                        ExecutionTaskRecord.id == EvaluationResultRecord.task_id,
+                    )
+                    .where(ExecutionTaskRecord.experiment_id == experiment_id)
+                )
+            )
+            if (
+                original.evaluator_version != EVALUATOR_VERSION
+                or original.mutation_engine_version != MUTATION_ENGINE_VERSION
+                or versions - {EVALUATOR_VERSION}
+            ):
+                raise APIError(
+                    409,
+                    "replay_methodology_incompatible",
+                    "Recorded methodology is unknown, mixed, or incompatible.",
+                )
         prepared = service.prepare(specification, allow_over_budget=approved)
         actual_models = {model_id: model.fingerprint for model_id, model in prepared.models.items()}
         if (
