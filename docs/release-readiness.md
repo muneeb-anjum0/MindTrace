@@ -7,7 +7,7 @@ MindTrace is **not yet release-ready**. This is a resumable audit record, not a 
 | Requirement | Status | Evidence and remaining action |
 | --- | --- | --- |
 | Recover interrupted work | Partially implemented | `main` at `3f51302`, synchronized with fetched `origin/main` at audit start. Numerous tracked changes and untracked benchmark, launcher, dashboard tests and screenshots predate this session; preserve and review them. No staged changes at audit start. |
-| Portable baseline | Partially implemented | Locked sync, Ruff and strict Mypy passed. Initial coverage run: 114 passed, 1 failed, 3 real-inference tests skipped; the failed mutation-version assertion has since been corrected. Latest portable run: 130 passed and 3 opt-in hardware tests skipped; latest measured overall coverage was 80% on 128 passing tests. Ruff, strict Mypy and builds passed. |
+| Portable baseline | Partially implemented | Locked sync, Ruff and strict Mypy passed. Initial coverage run: 114 passed, 1 failed, 3 real-inference tests skipped; the failed mutation-version assertion has since been corrected. A continuation coverage run passed 156 tests with 3 opt-in skips; overall coverage was 81% and dataset handling 90%. Subsequent dataset compatibility and atomic-import tests also passed. Ruff, strict Mypy and builds passed. |
 | Scientific validity | Partially implemented | Evaluation and methodology inspected in part. Fixed an ambiguous evidence-grounded result incorrectly retaining score 1; added a regression assertion. Version provenance has been implemented and tested; further adversarial review remains. |
 | Version provenance | Partially implemented | Migration `b317c19642a0` preserves legacy rows with unknown versions; new plans, attempts and results record versions. Workers and API replay reject unknown or incompatible versions; new manifests report observed versions and mismatches. Targeted upgrade, unknown-history, mixed-result, legacy-manifest, recovery and replay tests pass. Independent end-to-end review remains necessary. |
 | Persistence, concurrency and recovery | Partially implemented | Lease fencing and recovery regression tests pass. Worker instances now generate unique lease owners even with duplicate labels, and reject concurrent runs; low-level queue callers must supply distinct owner IDs. Further independent review of cancellation races and interruption paths remains. |
@@ -42,3 +42,82 @@ MindTrace is **not yet release-ready**. This is a resumable audit record, not a 
 - The inherited screenshots are cropped and have not been accepted as release-quality assets; they remain untracked. Full source, dependency-security and documentation audits, including all dashboard controls and recovery races, remain incomplete.
 
 - The inherited screenshots remain untracked because they are tightly cropped and include incidental experiment identifiers; no replacement screenshot has yet been accepted.
+
+## File-by-file audit inventory
+
+Status records direct inspection during the continuation, not coverage or certification. “Pending” means a full independent review remains.
+
+| File | Status |
+| --- | --- |
+| `.github/workflows/ci.yml` | Pending independent review |
+| `configs/defaults.yaml` | Pending independent review |
+| `configs/examples/phase2-smoke.yaml` | Pending independent review |
+| `migrations/env.py` | Pending independent review |
+| `migrations/script.py.mako` | Pending independent review |
+| `migrations/versions/1d76c3d761ff_create_phase_1_persistence_tables.py` | Pending independent review |
+| `migrations/versions/4a61d229b2f3_add_api_idempotency_records.py` | Pending independent review |
+| `migrations/versions/8a32e9d4c671_add_experiment_engine.py` | Pending independent review |
+| `migrations/versions/af319be72c84_link_runtime_configurations_to_requests.py` | Pending independent review |
+| `migrations/versions/b317c19642a0_record_methodology_provenance.py` | Pending independent review |
+| `migrations/versions/e821c6f98472_allow_unknown_cpu_fallback.py` | Pending independent review |
+| `scripts/benchmark.py` | Partially inspected in continuation |
+| `scripts/bootstrap.sh` | Pending independent review |
+| `scripts/doctor.sh` | Pending independent review |
+| `scripts/smoke-test.sh` | Pending independent review |
+| `scripts/start-local.py` | Pending independent review |
+| `src/mindtrace/__init__.py` | Pending independent review |
+| `src/mindtrace/api/dependencies.py` | Pending independent review |
+| `src/mindtrace/api/errors.py` | Pending independent review |
+| `src/mindtrace/api/main.py` | Pending independent review |
+| `src/mindtrace/api/middleware.py` | Pending independent review |
+| `src/mindtrace/api/routes/__init__.py` | Pending independent review |
+| `src/mindtrace/api/routes/datasets.py` | Inspected in continuation |
+| `src/mindtrace/api/routes/experiments.py` | Pending independent review |
+| `src/mindtrace/api/routes/models.py` | Pending independent review |
+| `src/mindtrace/api/routes/results.py` | Pending independent review |
+| `src/mindtrace/api/routes/system.py` | Pending independent review |
+| `src/mindtrace/api/schemas.py` | Pending independent review |
+| `src/mindtrace/cli/main.py` | Pending independent review |
+| `src/mindtrace/config/settings.py` | Pending independent review |
+| `src/mindtrace/dashboard/__init__.py` | Pending independent review |
+| `src/mindtrace/dashboard/app.py` | Pending independent review |
+| `src/mindtrace/domain/experiments.py` | Pending independent review |
+| `src/mindtrace/domain/models.py` | Pending independent review |
+| `src/mindtrace/experiments/__init__.py` | Pending independent review |
+| `src/mindtrace/experiments/datasets.py` | Inspected in continuation |
+| `src/mindtrace/experiments/evaluation.py` | Pending independent review |
+| `src/mindtrace/experiments/mutations.py` | Pending independent review |
+| `src/mindtrace/experiments/planner.py` | Pending independent review |
+| `src/mindtrace/experiments/reporting.py` | Pending independent review |
+| `src/mindtrace/experiments/service.py` | Pending independent review |
+| `src/mindtrace/experiments/specification.py` | Pending independent review |
+| `src/mindtrace/experiments/statistics.py` | Pending independent review |
+| `src/mindtrace/experiments/worker.py` | Pending independent review |
+| `src/mindtrace/inference/discovery.py` | Pending independent review |
+| `src/mindtrace/inference/llama.py` | Pending independent review |
+| `src/mindtrace/persistence/database.py` | Pending independent review |
+| `src/mindtrace/persistence/experiment_models.py` | Pending independent review |
+| `src/mindtrace/persistence/experiment_repositories.py` | Pending independent review |
+| `src/mindtrace/persistence/repositories.py` | Pending independent review |
+| `src/mindtrace/persistence/task_queue.py` | Partially inspected in continuation |
+| `tests/integration/test_experiment_engine.py` | Pending independent review |
+| `tests/integration/test_local_model.py` | Pending independent review |
+| `tests/unit/test_api.py` | Partially inspected in continuation |
+| `tests/unit/test_config.py` | Pending independent review |
+| `tests/unit/test_dashboard.py` | Pending independent review |
+| `tests/unit/test_database.py` | Pending independent review |
+| `tests/unit/test_datasets.py` | Inspected in continuation |
+| `tests/unit/test_discovery.py` | Pending independent review |
+| `tests/unit/test_evaluation.py` | Pending independent review |
+| `tests/unit/test_experiment_cli.py` | Pending independent review |
+| `tests/unit/test_experiment_persistence.py` | Partially inspected in continuation |
+| `tests/unit/test_experiment_planner.py` | Pending independent review |
+| `tests/unit/test_experiment_specification.py` | Inspected in continuation |
+| `tests/unit/test_experiment_statistics.py` | Pending independent review |
+| `tests/unit/test_experiment_worker.py` | Pending independent review |
+| `tests/unit/test_host_boundary.py` | Pending independent review |
+| `tests/unit/test_launcher.py` | Pending independent review |
+| `tests/unit/test_runtime.py` | Pending independent review |
+| `pyproject.toml` | Pending independent review |
+| `uv.lock` | Pending independent review |
+| `alembic.ini` | Pending independent review |

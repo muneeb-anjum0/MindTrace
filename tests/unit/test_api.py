@@ -697,3 +697,19 @@ def test_read_requests_reject_dns_rebinding_and_malformed_hosts(
         assert response.json()["error"]["code"] == "invalid_host"
     assert client.get("/health/live", headers={"Host": "localhost"}).status_code == 200
     assert client.get("/health/live", headers={"Host": "[::1]:8000"}).status_code == 200
+
+
+def test_invalid_dataset_import_is_atomic(api_client: tuple[TestClient, Database, Path]) -> None:
+    client, database, _ = api_client
+    source = (
+        (Path(__file__).resolve().parents[2] / "datasets" / "seed" / "core-v1.jsonl")
+        .read_text(encoding="utf-8")
+        .splitlines()[0]
+    )
+    response = client.post(
+        "/api/v1/datasets/import",
+        json={"dataset_id": "atomic-check", "version": "1", "jsonl": source + "\n{invalid}"},
+    )
+    assert response.status_code == 422
+    with database.session() as session:
+        assert session.get(DatasetVersion, ("atomic-check", "1")) is None
