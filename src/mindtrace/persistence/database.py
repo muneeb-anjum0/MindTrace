@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from importlib.resources import files
 from pathlib import Path
 from typing import Any
 
@@ -16,12 +17,18 @@ from sqlalchemy import (
     Text,
     create_engine,
     event,
+    inspect,
+    text,
 )
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import DeclarativeBase, Session
 
 
 class Base(DeclarativeBase):
+    pass
+
+
+class PendingMigrationsError(RuntimeError):
     pass
 
 
@@ -117,7 +124,43 @@ class Database:
             if path and path != ":memory:":
                 Path(path).parent.mkdir(parents=True, exist_ok=True)
         self.engine = create_engine(url, future=True)
-        Base.metadata.create_all(self.engine)
+        try:
+            self._verify_schema()
+        except PendingMigrationsError:
+            self.engine.dispose()
+            raise
+
+    @staticmethod
+    def _migration_heads() -> set[str]:
+        from alembic.config import Config as AlembicConfig
+        from alembic.script import ScriptDirectory
+
+        migration_directory = files("mindtrace").joinpath("migrations")
+        if not migration_directory.is_dir():
+            migration_directory = Path(__file__).resolve().parents[3] / "migrations"
+        if not migration_directory.is_dir():
+            raise PendingMigrationsError("MindTrace Alembic migration files are unavailable")
+        config = AlembicConfig()
+        config.set_main_option("script_location", str(migration_directory))
+        return set(ScriptDirectory.from_config(config).get_heads())
+
+    def _verify_schema(self) -> None:
+        expected_revisions = self._migration_heads()
+        with self.engine.connect() as connection:
+            if not inspect(connection).has_table("alembic_version"):
+                raise PendingMigrationsError(
+                    "database schema is not initialized; run `uv run alembic upgrade head`"
+                )
+            revisions: list[str] = list(
+                connection.execute(text("SELECT version_num FROM alembic_version")).scalars()
+            )
+        if set(revisions) != expected_revisions:
+            found = ", ".join(revisions) if revisions else "none"
+            expected = ", ".join(sorted(expected_revisions))
+            raise PendingMigrationsError(
+                f"database schema revision is {found}, expected {expected}; "
+                "run `uv run alembic upgrade head`"
+            )
 
     def session(self) -> Session:
         return Session(self.engine, expire_on_commit=False)

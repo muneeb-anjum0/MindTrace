@@ -21,6 +21,14 @@ dependencies = [
   "alembic>=1.14,<2",
 ]
 
+[project.optional-dependencies]
+cuda = [
+  "nvidia-cublas-cu12>=12.8,<13",
+  "nvidia-cuda-nvrtc-cu12>=12.8,<13",
+  "nvidia-cuda-runtime-cu12>=12.8,<13",
+  "nvidia-nccl-cu12>=2,<3",
+]
+
 [project.scripts]
 mindtrace = "mindtrace.cli.main:app"
 
@@ -39,6 +47,9 @@ build-backend = "hatchling.build"
 [tool.hatch.build.targets.wheel]
 packages = ["src/mindtrace"]
 
+[tool.hatch.build.targets.wheel.force-include]
+migrations = "mindtrace/migrations"
+
 [tool.ruff]
 target-version = "py312"
 line-length = 100
@@ -55,4 +66,5 @@ exclude = ["src/mindtrace/dashboard"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-ra"
+markers = ["integration: requires a real local llama.cpp runtime and GGUF model"]
 

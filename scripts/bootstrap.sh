@@ -13,4 +13,5 @@ fi
 "$UV" python install 3.12
 "$UV" sync --locked
 mkdir -p data/cache artifacts logs
+"$UV" run mindtrace db upgrade
 printf 'MindTrace environment ready.\n'

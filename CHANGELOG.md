@@ -1,5 +1,14 @@
 # Changelog
 
+## Phase 1 hardening
+
+- Made unit tests independent of machine-local model files and added a marked real-model integration test
+- Verified existing llama.cpp model identity through `/props` before runtime reuse
+- Added path-specific fingerprint caches with file-change invalidation
+- Made Alembic the authoritative schema mechanism and reject pending migrations
+- Captured bounded runtime startup logs and persisted detected runtime versions
+- Removed machine-specific model paths from application defaults
+
 ## 0.1.0 - Phase 1
 
 - Initial project foundation
