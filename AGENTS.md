@@ -22,9 +22,10 @@
 - Create atomic, logically scoped commits at meaningful implementation milestones.
 - Do not combine unrelated changes into a single commit.
 - Run relevant quality checks before committing.
-- Do not push commits or publish repository changes remotely.
+- Ordinary pushes to `origin/main` are authorized after successful local verification.
+- If an authorized ordinary push is unavailable, report the exact terminal command the user can run.
 - Fix confirmed CI failures before declaring a phase complete.
-- Never rewrite Git history, amend or modify existing commits, create branches, perform destructive resets or delete repository history.
+- Never force-push, rewrite Git history, amend or modify existing commits, create branches, perform destructive resets or delete repository history.
 - Preserve the repository owner's configured Git identity.
 - Do not automatically add tool branding, generated-by trailers or co-author metadata.
 - Maintain a clean working tree after completing each phase.
@@ -238,8 +239,8 @@ Before declaring a phase complete:
 5. Update documentation and Mermaid diagrams.
 6. Record actual results and remaining limitations.
 7. Create descriptive, logically scoped commits.
-8. Confirm the local commit is on `main`; do not publish it remotely.
-9. Confirm a clean working tree and report any divergence from `origin/main`.
+8. Confirm the local commit is on `main`; use only an ordinary push after successful local verification.
+9. Verify remote CI, repository synchronization and branch state. If pushing is unavailable, report the exact terminal command.
 
 Report implemented functionality, architecture decisions, verification results, known limitations, blockers and commit identifiers.
 
