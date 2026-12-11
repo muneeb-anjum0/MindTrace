@@ -1,0 +1,58 @@
+[project]
+name = "mindtrace"
+version = "0.1.0"
+description = "Local-first reproducible LLM behavioral experimentation"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+  "fastapi>=0.115,<1",
+  "httpx>=0.28,<1",
+  "numpy>=2.1,<3",
+  "pandas>=2.2,<3",
+  "plotly>=5.24,<7",
+  "pydantic>=2.10,<3",
+  "pydantic-settings>=2.7,<3",
+  "rich>=13.9,<14",
+  "scipy>=1.14,<2",
+  "sqlalchemy>=2.0,<3",
+  "streamlit>=1.41,<2",
+  "typer>=0.15,<1",
+  "uvicorn>=0.34,<1",
+  "pyyaml>=6.0,<7",
+  "alembic>=1.14,<2",
+]
+
+[project.scripts]
+mindtrace = "mindtrace.cli.main:app"
+
+[dependency-groups]
+dev = [
+  "mypy>=1.14,<2",
+  "pytest>=8.3,<9",
+  "pytest-cov>=6,<7",
+  "ruff>=0.9,<1",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/mindtrace"]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "N"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+files = ["src"]
+exclude = ["src/mindtrace/dashboard"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+

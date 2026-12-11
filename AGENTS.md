@@ -1,0 +1,17 @@
+# MindTrace permanent engineering constraints
+
+- Execute the specification phases strictly in order. Do not mark a phase complete until all acceptance criteria are verified.
+- Keep domain code independent of FastAPI, SQLAlchemy, Streamlit and llama.cpp.
+- Use strict public typing, explicit errors, UTC timestamps and structured application events.
+- SQLite is the durable queue and experiment store. Preserve foreign keys, WAL mode and transactional task claiming.
+- Bind loopback services to `127.0.0.1` by default.
+- Treat model output and imported data as untrusted. Never execute generated text.
+- Never modify, delete or re-download existing GGUF models.
+- Use real local inference for smoke tests. Do not silently replace it with mocks in production paths.
+- Deterministic experiment planning and mutation logic must record seeds and versions.
+- Separate measured telemetry from estimates and use `null` for unavailable values.
+- Sequential model loading and bounded inference concurrency are required defaults.
+- Preserve existing user changes. No force resets, destructive branch operations or publishing.
+- Run Ruff, Mypy and Pytest before completing a phase.
+- Document actual commands, versions, hardware findings and blockers.
+
