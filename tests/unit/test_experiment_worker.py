@@ -764,3 +764,55 @@ def test_restarted_worker_with_same_label_fences_expired_attempt(tmp_path: Path)
             TaskQueue(session).mark_running(first.worker_id, task_id)
     with database.session() as session:
         TaskQueue(session).mark_running(second.worker_id, task_id)
+
+
+def test_attempt_owner_migration_recovers_only_current_owner(tmp_path: Path) -> None:
+    from mindtrace.persistence.task_queue import TaskQueue
+
+    database = _database(tmp_path)
+    model = tmp_path / "model.gguf"
+    model.write_bytes(b"attempt owner migration")
+    experiment_id = _create_experiment(database, model, tmp_path / "cache")
+    with database.session() as session:
+        task_id = TaskQueue(session).claim_next("legacy-active-owner", experiment_id=experiment_id)
+    assert task_id is not None
+    database.engine.dispose()
+    config = Config(str(ROOT / "alembic.ini"))
+    config.set_main_option("script_location", str(ROOT / "migrations"))
+    config.attributes["database_url"] = f"sqlite:///{tmp_path / 'worker.db'}"
+    command.downgrade(config, "e821c6f98472")
+    command.upgrade(config, "head")
+    migrated = Database(f"sqlite:///{tmp_path / 'worker.db'}")
+    with migrated.session() as session:
+        attempt = session.scalar(select(ExecutionAttemptRecord))
+        assert attempt is not None
+        assert attempt.owner_id == "legacy-active-owner"
+
+
+def test_cancellation_during_inference_preserves_completed_result(tmp_path: Path) -> None:
+    database = _database(tmp_path)
+    model = tmp_path / "model.gguf"
+    model.write_bytes(b"cancel interleaving")
+    experiment_id = _create_experiment(database, model, tmp_path / "cache")
+
+    class CancelDuringInference(FakeProvider):
+        def infer(self, *args, **kwargs):
+            with database.session() as session:
+                ExperimentRepository(session).cancel(experiment_id)
+                session.commit()
+            return super().infer(*args, **kwargs)
+
+    worker = ExperimentWorker(
+        database,
+        Settings(_env_file=None, gpu_layers=0),
+        provider_factory=lambda *_: CancelDuringInference("Mars"),
+        fingerprint_cache_dir=tmp_path / "cache",
+    )
+    assert worker.run(experiment_id, wait=False) == 1
+    with database.session() as session:
+        experiment = session.get(ExperimentRecord, experiment_id)
+        task = session.scalar(select(ExecutionTaskRecord))
+        result = session.scalar(select(EvaluationResultRecord))
+        assert experiment is not None and experiment.state == "cancelled"
+        assert task is not None and task.state == "succeeded"
+        assert result is not None and result.outcome == "correct"

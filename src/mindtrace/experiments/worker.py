@@ -99,7 +99,8 @@ class ExperimentWorker:
         self.settings = settings
         self.provider_factory = provider_factory or self._llama_provider
         self.evaluator = evaluator or EvaluatorRegistry()
-        self.worker_id = f"{worker_id or os.getpid()}-{uuid.uuid4().hex}"
+        self._worker_label = str(worker_id or os.getpid())
+        self.worker_id = f"{self._worker_label}-{uuid.uuid4().hex}"
         self._run_lock = threading.Lock()
         self.fingerprint_cache_dir = fingerprint_cache_dir
         self.lease_seconds = lease_seconds
@@ -118,6 +119,7 @@ class ExperimentWorker:
         processed = 0
         try:
             while max_tasks is None or processed < max_tasks:
+                self.worker_id = f"{self._worker_label}-{uuid.uuid4().hex}"
                 with self.database.session() as session:
                     task_id = TaskQueue(session).claim_next(
                         self.worker_id,

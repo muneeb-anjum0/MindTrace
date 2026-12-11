@@ -37,7 +37,8 @@ requeues eligible work without changing the saved experiment specification.
 Each `ExperimentWorker` instance generates a unique lease owner even when a
 caller supplies the same human-readable worker label. A worker instance rejects
 concurrent calls to `run`, and an expired owner's writes are fenced after
-another worker reclaims the task. Low-level `TaskQueue` callers must likewise
-use a unique owner ID per live worker instance; reusing an owner ID bypasses
-that distinction. Recovery and replay reject unknown or incompatible recorded
+another worker reclaims the task. The queue records the owner for each new attempt and rejects reuse of that
+owner for another attempt on the same task. The migration recovers the owner
+of a currently assigned legacy task, but earlier unrecorded owners remain
+unknown; low-level callers must still use a fresh unique owner for every claim. Recovery and replay reject unknown or incompatible recorded
 methodology versions.

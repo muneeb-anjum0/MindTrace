@@ -148,6 +148,7 @@ class ExecutionAttemptRecord(Base):
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
     task_id: Mapped[str] = mapped_column(ForeignKey("execution_tasks.id"), nullable=False)
     attempt_number: Mapped[int] = mapped_column(nullable=False)
+    owner_id: Mapped[str | None] = mapped_column(String)
     evaluator_version: Mapped[str | None] = mapped_column(String)
     state: Mapped[str] = mapped_column(String, nullable=False)
     request_id: Mapped[str | None] = mapped_column(ForeignKey("inference_requests.id"))

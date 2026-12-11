@@ -123,6 +123,18 @@ class TaskQueue:
             if task_experiment is None:
                 raise RuntimeError(f"task references missing experiment: {task.experiment_id}")
             ExperimentRepository(self.session).require_compatible_methodology(task_experiment)
+            previous_owner = self.session.scalar(
+                select(ExecutionAttemptRecord.id)
+                .where(
+                    ExecutionAttemptRecord.task_id == task.id,
+                    ExecutionAttemptRecord.owner_id == worker_id,
+                )
+                .limit(1)
+            )
+            if previous_owner is not None:
+                raise WorkerLeaseLostError(
+                    f"owner {worker_id} cannot reclaim an earlier task attempt; use a new owner ID"
+                )
             task.state = transition_task(TaskState(task.state), TaskState.CLAIMED).value
             task.attempt_count += 1
             task.worker_id = worker_id
@@ -134,6 +146,7 @@ class TaskQueue:
                 ExecutionAttemptRecord(
                     task_id=task.id,
                     attempt_number=task.attempt_count,
+                    owner_id=worker_id,
                     state=TaskState.CLAIMED.value,
                     started_at=now,
                 )
