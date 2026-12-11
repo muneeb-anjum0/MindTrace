@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import ipaddress
 import json
 import logging
 import time
@@ -11,6 +12,53 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 logger = logging.getLogger(__name__)
 _GENERAL_BODY_LIMIT = 1024 * 1024
 _DATASET_BODY_LIMIT = 5 * 1024 * 1024
+
+
+def _is_loopback_host(host: str) -> bool:
+    try:
+        parsed = urlsplit(f"//{host}")
+        hostname = parsed.hostname
+        _ = parsed.port
+        if (
+            not hostname
+            or parsed.username is not None
+            or parsed.password is not None
+            or parsed.path
+            or parsed.query
+            or parsed.fragment
+            or parsed.netloc != host
+        ):
+            return False
+        return hostname.casefold() == "localhost" or ipaddress.ip_address(hostname).is_loopback
+    except ValueError:
+        return False
+
+
+def _is_same_loopback_origin(origin: str, host: str, request_scheme: str) -> bool:
+    try:
+        parsed_origin = urlsplit(origin)
+        parsed_host = urlsplit(f"//{host}")
+        if parsed_origin.port != parsed_host.port:
+            return False
+        origin_hostname = parsed_origin.hostname
+        if parsed_origin.scheme != request_scheme or origin_hostname is None:
+            return False
+        if (
+            parsed_origin.username is not None
+            or parsed_origin.password is not None
+            or parsed_host.username is not None
+            or parsed_host.password is not None
+        ):
+            return False
+        if parsed_origin.netloc.casefold() != host.casefold():
+            return False
+        if parsed_origin.path or parsed_origin.query or parsed_origin.fragment:
+            return False
+        if origin_hostname.casefold() == "localhost":
+            return True
+        return ipaddress.ip_address(origin_hostname).is_loopback
+    except ValueError:
+        return False
 
 
 class RequestProtectionMiddleware:
@@ -33,16 +81,11 @@ class RequestProtectionMiddleware:
         method = str(scope["method"]).upper()
         origin = headers.get(b"origin")
         host = headers.get(b"host", "").casefold()
+        if not _is_loopback_host(host):
+            await self._reject(send, 403, "invalid_host", request_id)
+            return
         if method not in {"GET", "HEAD", "OPTIONS"} and origin:
-            try:
-                parsed_origin = urlsplit(origin)
-            except ValueError:
-                parsed_origin = None
-            if (
-                parsed_origin is None
-                or parsed_origin.scheme not in {"http", "https"}
-                or parsed_origin.netloc.casefold() != host
-            ):
+            if not _is_same_loopback_origin(origin, host, str(scope["scheme"])):
                 await self._reject(send, 403, "cross_origin_request", request_id)
                 return
 

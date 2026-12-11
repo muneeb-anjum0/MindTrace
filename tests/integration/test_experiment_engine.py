@@ -223,7 +223,7 @@ def test_real_matched_two_model_comparison(tmp_path: Path) -> None:
         "max_inference_count": 8,
     }
 
-    with TestClient(application) as client:
+    with TestClient(application, base_url="http://127.0.0.1") as client:
         submission = client.post(
             "/api/v1/experiments",
             headers={"Idempotency-Key": "real-paired-comparison"},

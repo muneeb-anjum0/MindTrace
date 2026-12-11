@@ -61,7 +61,7 @@ def api_client(tmp_path: Path) -> Iterator[tuple[TestClient, Database, Path]]:
         database,
         fingerprint_cache_dir=tmp_path / "cache",
     )
-    with TestClient(application) as client:
+    with TestClient(application, base_url="http://127.0.0.1") as client:
         yield client, database, model_path
     application.dependency_overrides.clear()
     database.engine.dispose()
