@@ -3,8 +3,8 @@
 The API, dashboard and inference runtime bind to `127.0.0.1` by default.
 Prompt text, uploaded datasets and model output are treated as untrusted data
 and are never executed. MindTrace is a single-user local application; the API
-does not implement authentication. Do not expose it on a network or change the
-bind address unless a separately secured deployment boundary is provided.
+does not implement authentication. Do not expose it on a network. The API accepts only loopback Host headers,
+including for reads, to limit browser DNS-rebinding attacks.
 
 Before inference, MindTrace verifies the loaded model path through llama.cpp's
 `/props` endpoint. A missing or mismatched identity is rejected. External
@@ -17,7 +17,8 @@ Machine-specific paths belong in the ignored `.env` file. The committed
 
 The API enforces a 1 MiB general request-body limit and a 5 MiB limit for
 dataset validate/import endpoints, rejects cross-origin writes when an Origin
-header is supplied, and attaches a request ID to responses and structured
-errors. Persistent idempotency keys prevent duplicate experiment creation on
-client retries. These controls do not replace authentication or a network
-boundary.
+header is supplied unless its scheme, host and port match the request and its
+host is a loopback address or `localhost`, and attaches a request ID to
+responses and structured errors. Host validation also rejects attacker-controlled names on read requests. Persistent idempotency keys prevent
+duplicate experiment creation on client retries. These controls do not replace
+authentication or a network boundary.
