@@ -7,11 +7,11 @@ MindTrace is **not yet release-ready**. This is a resumable audit record, not a 
 | Requirement | Status | Evidence and remaining action |
 | --- | --- | --- |
 | Recover interrupted work | Partially implemented | `main` at `3f51302`, synchronized with fetched `origin/main` at audit start. Numerous tracked changes and untracked benchmark, launcher, dashboard tests and screenshots predate this session; preserve and review them. No staged changes at audit start. |
-| Portable baseline | Partially implemented | Locked sync, Ruff and strict Mypy passed. Initial coverage run: 114 passed, 1 failed, 3 real-inference tests skipped; the failed mutation-version assertion has since been corrected. A continuation coverage run passed 156 tests with 3 opt-in skips; overall coverage was 81% and dataset handling 90%. Subsequent dataset compatibility and atomic-import tests also passed. Ruff, strict Mypy and builds passed. |
+| Portable baseline | Partially implemented | Locked sync, Ruff and strict Mypy passed. Initial coverage run: 114 passed, 1 failed, 3 real-inference tests skipped; the failed mutation-version assertion has since been corrected. The latest coverage run passed 164 tests with 3 opt-in skips; overall coverage was 81% and dataset handling 91%. Ruff, strict Mypy and builds passed. |
 | Scientific validity | Partially implemented | Evaluation and methodology inspected in part. Fixed an ambiguous evidence-grounded result incorrectly retaining score 1; added a regression assertion. Version provenance has been implemented and tested; further adversarial review remains. |
 | Version provenance | Partially implemented | Migration `b317c19642a0` preserves legacy rows with unknown versions; new plans, attempts and results record versions. Workers and API replay reject unknown or incompatible versions; new manifests report observed versions and mismatches. Targeted upgrade, unknown-history, mixed-result, legacy-manifest, recovery and replay tests pass. Independent end-to-end review remains necessary. |
 | Persistence, concurrency and recovery | Partially implemented | Lease fencing and recovery regression tests pass. Worker instances now generate unique lease owners even with duplicate labels, and reject concurrent runs; migration `ed57c1a0e793` records attempt owners and rejects same-task owner reuse. Current legacy task owners are recovered, but older unrecorded owner IDs remain unknown. A deterministic cancellation-during-inference test passes; further interruption and race review remains. |
-| API, dashboard and security | Partially implemented | Loopback Host validation now covers reads and writes; origin, host and validation tests pass. A real dashboard flow discovered Qwen, submitted an experiment, inspected statistics, prepared an export and completed a replay; further lifecycle controls and security boundary review remain. A `pip-audit` scan of the locked production dependencies (excluding development and optional CUDA extras) reported no known vulnerabilities. |
+| API, dashboard and security | Partially implemented | Loopback Host validation now covers reads and writes; origin, host and validation tests pass. A real dashboard flow discovered Qwen, submitted an experiment, inspected statistics, prepared an export and completed a replay; further lifecycle controls and security boundary review remain. An expanded `pip-audit` scan found PYSEC-2026-1845 in development-only pytest 8.4.2; pytest was upgraded to 9.2.0 and the repeated production, development and CUDA dependency scan reported no known advisories. Native llama.cpp advisory applicability remains unverified. |
 | Benchmarks | Partially implemented | `scripts/benchmark.py` ran successfully using synthetic fixtures (5 samples, 1 warmup). Median in-process health request 1.215 ms, six-task planning 1.288 ms, queue claim 2.399 ms, JSON export 3.646 ms. These are small local application-overhead samples, not inference benchmarks. See `docs/benchmarks.md` for three-sample CPU and CUDA runs and limitations; separate synthetic persistence and expired-lease recovery timings are now documented; end-to-end crash recovery is not benchmarked. |
 | Real-model verification | Implemented but unverified | A bounded Qwen CPU smoke passed. A CUDA Qwen request returned Mars with 2,746 MiB GPU memory attributed to the owned server; runtime b1-1579b02. The CUDA binary requires its runtime and NVIDIA library directories on `LD_LIBRARY_PATH`. The eight-task API-driven matched Qwen/Gemma CPU comparison passed, including statistics, manifest, export and queued replay; a real dashboard one-case run and executed replay also completed. |
 | Migration and packaging | Partially implemented | Fresh temporary SQLite migration and `alembic check` passed. Source distribution and wheel built successfully; isolated wheel installation, CLI startup, migration through `e821c6f98472` and bundled 48-case dataset passed after the latest migration. |
@@ -29,13 +29,13 @@ MindTrace is **not yet release-ready**. This is a resumable audit record, not a 
 ## Continuation notes
 
 - The CUDA smoke was initially blocked by missing shared-library paths; adding the existing runtime, CUDA runtime, cuBLAS, NVRTC and NCCL library directories to `LD_LIBRARY_PATH` enabled it. No system packages or drivers were changed.
-- Provenance changes are committed as `3795e49`; manifests created by older versions remain stored unchanged while API serialization masks unverified historical version labels.
+- Provenance changes were committed before the message-history rewrite; manifests created by older versions remain stored unchanged while API serialization masks unverified historical version labels.
 - Targeted provenance/API/worker tests passed; the broader audit and acceptance criteria remain incomplete.
 
 - CPU-fallback flags had been inferred from the requested GPU layer count, including treating -1 as CPU fallback. Migration `e821c6f98472` makes the field nullable; new runs record unknown until device use can be verified. Existing flags remain preserved but are not evidence of actual offload. Fresh migration and schema drift check pass.
 - Read requests accepted attacker-controlled Host values despite the DNS-rebinding write check. API middleware now restricts all Host headers to loopback, with regression tests. This enforces the documented single-user local boundary.
 - The continuous worker now reports and skips methodology-incompatible experiments instead of terminating before processing other experiments; a targeted test verifies this behavior.
-- Verified GitHub action tags against upstream release pages for `astral-sh/setup-uv@v10.4.2` and `actions/checkout@v6`; GitHub Actions passed for `3795e49` and `27a5d7e`; subsequent commits require their own remote CI verification.
+- Verified GitHub action tags against upstream release pages for `astral-sh/setup-uv@v10.4.2` and `actions/checkout@v6`; GitHub Actions passed after the message-history rewrite; subsequent continuation commits require their own remote CI verification.
 
 - A temporary isolated dashboard instance completed a real one-case Qwen experiment and replay. Its analysis agreed with CLI output, and its new manifest recorded matching methodology versions. The launcher stopped its owned processes without affecting the pre-existing service on port 8501.
 - The most recent full coverage run recorded 128 passing portable tests and 3 skipped hardware tests at 80% overall coverage. Planner 94%, evaluation 88%, statistics 98%, worker 85%, task queue 90%, experiment repository 89%, service 86%, reporting 86%, dataset handling 78%; API middleware 87%, experiment routes 90%, dataset routes 93%, model routes 97%, results routes 95%, database 99%. Dashboard source reports 0% under coverage because its tests run it separately; CLI is 43%.
@@ -60,6 +60,7 @@ Status records direct inspection during the continuation, not coverage or certif
 | `migrations/versions/af319be72c84_link_runtime_configurations_to_requests.py` | Pending independent review |
 | `migrations/versions/b317c19642a0_record_methodology_provenance.py` | Pending independent review |
 | `migrations/versions/e821c6f98472_allow_unknown_cpu_fallback.py` | Pending independent review |
+| `migrations/versions/ed57c1a0e793_record_attempt_owner.py` | Inspected and migration-tested in continuation |
 | `scripts/benchmark.py` | Inspected and extended with synthetic persistence and lease-recovery measurements |
 | `scripts/bootstrap.sh` | Pending independent review |
 | `scripts/doctor.sh` | Pending independent review |
@@ -107,21 +108,27 @@ Status records direct inspection during the continuation, not coverage or certif
 | `tests/unit/test_dashboard.py` | Pending independent review |
 | `tests/unit/test_database.py` | Pending independent review |
 | `tests/unit/test_datasets.py` | Inspected in continuation |
-| `tests/unit/test_discovery.py` | Pending independent review |
+| `tests/unit/test_discovery.py` | Inspected in continuation; symlink boundary regression added |
 | `tests/unit/test_evaluation.py` | Pending independent review |
 | `tests/unit/test_experiment_cli.py` | Pending independent review |
-| `tests/unit/test_experiment_persistence.py` | Partially inspected in continuation |
+| `tests/unit/test_experiment_persistence.py` | Inspected in continuation; owner reuse, pause and cancellation tests added |
 | `tests/unit/test_experiment_planner.py` | Pending independent review |
 | `tests/unit/test_experiment_specification.py` | Inspected in continuation |
 | `tests/unit/test_experiment_statistics.py` | Pending independent review |
-| `tests/unit/test_experiment_worker.py` | Pending independent review |
+| `tests/unit/test_experiment_worker.py` | Partially inspected in continuation; cancellation and migration regressions added |
 | `tests/unit/test_host_boundary.py` | Pending independent review |
 | `tests/unit/test_launcher.py` | Pending independent review |
 | `tests/unit/test_runtime.py` | Pending independent review |
-| `pyproject.toml` | Pending independent review |
-| `uv.lock` | Pending independent review |
+| `pyproject.toml` | Partially inspected in continuation; pytest advisory addressed |
+| `uv.lock` | Audited with pip-audit for Python production, development and CUDA packages |
 | `alembic.ini` | Pending independent review |
 
 - High-severity fencing defect: low-level queue callers could reuse the same owner identifier after a lease expired, allowing stale operations to appear current. New attempts persist owner IDs and reject reuse for the same task; workers generate a fresh owner for each claim. Pre-migration owners with no reliable evidence remain unknown.
 
 - Medium-severity filesystem finding: model discovery previously followed a file symlink outside a configured model root. Discovery now resolves and bounds candidate paths, with tests for outside, inside and broken symlinks. Concurrent local file replacement remains outside this path-check guarantee.
+
+- Native runtime advisory review: CPU source checkout identified commit `64812a72bed8cc8b4c7430771c0d69cac7f813ad`; CUDA reports a different build identifier. Upstream publishes high and critical GGUF/RPC advisories, but custom build IDs do not establish patch status. The runtime is separately installed, GGUFs must be treated as trusted, and no release claim should assert these native binaries are vulnerability-free. See `docs/security.md`.
+- Browser verification in an isolated database confirmed visible invalid-JSON feedback and successful validation and import of a sample dataset. Pause, resume and cancellation UI controls have not all been manually exercised.
+
+- Latest portable verification: 164 passed, 3 opt-in skips, 81% overall coverage; dataset 91%, evaluation 88%, planner 94%, statistics 98%, worker 86%, queue 91%, experiment repository 89%, reporting 86%, API experiment routes 90%, dataset routes 97%, model routes 97%, middleware 87%. Dashboard subprocess execution is not represented by source coverage.
+- Queue owner IDs act as bearer identifiers: separate callers that deliberately share a currently live owner ID cannot be distinguished. Fresh worker claim IDs and same-task historical owner checks protect normal worker operation; low-level callers must not share live IDs. Earlier attempts without reliably recorded owners remain unknown.
