@@ -76,3 +76,20 @@ def test_fingerprint_cache_invalidates_when_file_changes(tmp_path: Path) -> None
 
     assert original != updated
     assert updated == f"sha256:{hashlib.sha256(model_path.read_bytes()).hexdigest()}"
+
+
+def test_discovery_rejects_symlink_escape_and_deduplicates_aliases(tmp_path: Path) -> None:
+    model_root = tmp_path / "models"
+    model_root.mkdir()
+    inside = model_root / "inside.gguf"
+    _write_gguf(inside)
+    outside = tmp_path / "outside.gguf"
+    _write_gguf(outside)
+    (model_root / "inside-alias.gguf").symlink_to(inside)
+    (model_root / "outside-alias.gguf").symlink_to(outside)
+    (model_root / "broken.gguf").symlink_to(tmp_path / "missing.gguf")
+
+    models = discover_models([model_root], tmp_path / "cache")
+
+    assert len(models) == 1
+    assert models[0].path == inside.resolve()

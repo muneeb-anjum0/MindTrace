@@ -22,3 +22,10 @@ host is a loopback address or `localhost`, and attaches a request ID to
 responses and structured errors. Host validation also rejects attacker-controlled names on read requests. Persistent idempotency keys prevent
 duplicate experiment creation on client retries. These controls do not replace
 authentication or a network boundary.
+
+Model discovery resolves candidate paths and skips files whose resolved targets
+are outside the configured model roots, including symlink escapes. Model roots
+and their contents remain trusted local configuration: discovery and later
+opening are separate operations, so this is not a defense against a local
+attacker who can change those files concurrently. Model fingerprints are
+checked again before execution.
