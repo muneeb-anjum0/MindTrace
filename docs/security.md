@@ -29,3 +29,19 @@ and their contents remain trusted local configuration: discovery and later
 opening are separate operations, so this is not a defense against a local
 attacker who can change those files concurrently. Model fingerprints are
 checked again before execution.
+
+## Dependency advisory review
+
+On 2026-12-12, an audit of the locked production, development and optional CUDA
+Python dependencies found PYSEC-2026-1845 in the then-locked pytest 8.4.2;
+pytest was upgraded to 9.2.0 and the repeat scan reported no known advisories.
+This scan does not establish the security of separately installed native
+binaries. The local CPU llama.cpp source checkout identified commit
+`64812a72bed8cc8b4c7430771c0d69cac7f813ad`; the CUDA runtime reported a different
+build identifier. Upstream publishes high and critical advisories, including
+GGUF parsing and RPC issues. The custom `b1-...` build identifiers do not map
+unambiguously to the advisory version ranges, so the patch status of each
+native binary has not been established. Treat GGUFs as trusted inputs, keep
+services on loopback, and do not expose or use the RPC backend. Consult the
+[upstream security advisories](https://github.com/ggml-org/llama.cpp/security/advisories)
+and verify native build provenance and patches before relying on untrusted models.
