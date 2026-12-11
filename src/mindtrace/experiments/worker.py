@@ -99,7 +99,8 @@ class ExperimentWorker:
         self.settings = settings
         self.provider_factory = provider_factory or self._llama_provider
         self.evaluator = evaluator or EvaluatorRegistry()
-        self.worker_id = worker_id or f"{os.getpid()}-{uuid.uuid4().hex}"
+        self.worker_id = f"{worker_id or os.getpid()}-{uuid.uuid4().hex}"
+        self._run_lock = threading.Lock()
         self.fingerprint_cache_dir = fingerprint_cache_dir
         self.lease_seconds = lease_seconds
         self._provider: InferenceProvider | None = None
@@ -112,6 +113,8 @@ class ExperimentWorker:
         max_tasks: int | None = None,
         wait: bool = True,
     ) -> int:
+        if not self._run_lock.acquire(blocking=False):
+            raise RuntimeError("an experiment worker instance cannot run concurrently")
         processed = 0
         try:
             while max_tasks is None or processed < max_tasks:
@@ -142,7 +145,10 @@ class ExperimentWorker:
                     break
                 time.sleep(min(max(delay, 0.05), 1.0))
         finally:
-            self._close_provider()
+            try:
+                self._close_provider()
+            finally:
+                self._run_lock.release()
         return processed
 
     def _execute(self, task_id: str) -> None:

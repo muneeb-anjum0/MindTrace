@@ -33,3 +33,11 @@ processed and may be absent while the worker is polling an empty queue.
 Pause and cancellation are cooperative. An already-running inference request
 can finish before a cancellation is reflected in the final task state. Resume
 requeues eligible work without changing the saved experiment specification.
+
+Each `ExperimentWorker` instance generates a unique lease owner even when a
+caller supplies the same human-readable worker label. A worker instance rejects
+concurrent calls to `run`, and an expired owner's writes are fenced after
+another worker reclaims the task. Low-level `TaskQueue` callers must likewise
+use a unique owner ID per live worker instance; reusing an owner ID bypasses
+that distinction. Recovery and replay reject unknown or incompatible recorded
+methodology versions.
