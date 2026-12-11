@@ -275,8 +275,11 @@ class LlamaCppAdapter:
         chat_template_available: bool,
         max_tokens: int = 256,
         temperature: float = 0.0,
+        top_p: float = 1.0,
+        seed: int | None = None,
+        request_id: str | None = None,
     ) -> InferenceResult:
-        request_id = str(uuid.uuid4())
+        request_id = request_id or str(uuid.uuid4())
         started = time.monotonic()
         first_token: float | None = None
         if chat_template_available:
@@ -284,16 +287,22 @@ class LlamaCppAdapter:
                 "messages": [{"role": "user", "content": prompt}],
                 "max_tokens": max_tokens,
                 "temperature": temperature,
+                "top_p": top_p,
                 "stream": False,
             }
+            if seed is not None:
+                payload["seed"] = seed
             endpoint = "/v1/chat/completions"
         else:
             payload = {
                 "prompt": prompt,
                 "n_predict": max_tokens,
                 "temperature": temperature,
+                "top_p": top_p,
                 "stream": False,
             }
+            if seed is not None:
+                payload["seed"] = seed
             endpoint = "/completion"
         try:
             with httpx.Client(timeout=self.timeout_seconds) as client:

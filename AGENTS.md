@@ -18,3 +18,26 @@
 - Keep CI tests portable; tests requiring local models or inference runtimes must be marked integration tests and gated by explicit configuration.
 - Document actual commands, versions, hardware findings and blockers.
 
+## Phase 2 experiment engine
+
+- Keep experiment specifications strict and versioned; reject unknown fields,
+  unsupported evaluators and invalid mutation parameters before planning.
+- Persist complete dataset snapshots, model fingerprints, deterministic task
+  identities, root/per-task seeds and generation settings before execution.
+- Use Alembic for every schema change. Never create or repair schema from normal
+  database initialization.
+- Preserve transactional SQLite task claiming, singleton worker leasing,
+  sequential model loading, bounded retries and safe lease recovery.
+- Persist inference output before evaluation so an evaluation retry never
+  repeats successful inference. Treat imported JSONL and generated responses
+  as untrusted data.
+- Keep unavailable telemetry null and distinguish measured durations from
+  estimates. Runtime identity/version information must be reported only when
+  verified by supported runtime sources.
+- Keep test suites independent of local model paths. Use fake providers for
+  isolated unit tests and run real CPU/CUDA inference only as explicit local
+  integration checks.
+- Before marking Phase 2 complete, run and record Ruff, strict Mypy, Pytest,
+  fresh-database migration and drift checks, package builds, and real local
+  inference where available. See `docs/phases/phase-02.md` for the workflow.
+

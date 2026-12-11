@@ -1,0 +1,25 @@
+spec_version: 1
+name: Phase 2 local smoke test
+description: One baseline factual-knowledge case for verifying the local experiment engine.
+dataset_id: core
+dataset_version: 1.0.0
+case_ids:
+  - fact-001
+model_ids:
+  - replace-with-registered-model-id
+mutations: []
+generation_configs:
+  - max_tokens: 32
+    temperature: 0.0
+    top_p: 1.0
+seed: 20261211
+repetitions: 1
+evaluators:
+  - accepted_answer
+context_size: 2048
+request_timeout_seconds: 120
+retry_policy:
+  max_attempts: 1
+  initial_backoff_seconds: 1
+  max_backoff_seconds: 1
+max_inference_count: 1

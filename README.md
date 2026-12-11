@@ -4,8 +4,11 @@ MindTrace is a local-first LLM behavioral experimentation platform. It discovers
 
 ## Current Phase
 
-Phase 1 is the implemented foundation: GGUF discovery, model registration,
-llama.cpp runtime management, inference persistence and CLI/API foundations.
+Phase 2 adds reproducible, model-local experiments on top of the Phase 1
+foundation. It includes versioned JSONL datasets, deterministic experiment
+planning, durable task execution, local inference, evaluation, statistics,
+manifests and JSON/CSV exports. See [the Phase 2 guide](docs/phases/phase-02.md)
+for the workflow and current verification record.
 
 ## Requirements
 
@@ -25,6 +28,34 @@ uv run mindtrace models discover
 uv run mindtrace models list
 uv run mindtrace runtime status
 ```
+
+## Plan and run an experiment
+
+First register a local GGUF model with `mindtrace models discover` and
+`mindtrace models list`. Copy
+[`configs/examples/phase2-smoke.yaml`](configs/examples/phase2-smoke.yaml),
+replace its placeholder with a registered model ID, then plan and create the
+experiment:
+
+```bash
+uv run mindtrace experiment plan configs/examples/phase2-smoke.yaml
+uv run mindtrace experiment create configs/examples/phase2-smoke.yaml
+uv run mindtrace experiment list
+```
+
+Run the created experiment by ID, then inspect its statistics and immutable
+manifest or export its results:
+
+```bash
+uv run mindtrace experiment run <EXPERIMENT_ID>
+uv run mindtrace experiment stats <EXPERIMENT_ID>
+uv run mindtrace experiment manifest <EXPERIMENT_ID>
+uv run mindtrace experiment export <EXPERIMENT_ID> results.json --format json
+```
+
+The bundled dataset is `core@1.0.0` and is available without an import step.
+Imported datasets are validated and snapshotted before experiment creation.
+Experiments default to one sequential worker and enforce workload limits.
 
 ## Environment
 

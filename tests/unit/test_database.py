@@ -42,5 +42,5 @@ def test_database_detects_outdated_migration_revision(tmp_path: Path) -> None:
         connection.execute(text("UPDATE alembic_version SET version_num = 'old-revision'"))
     engine.dispose()
 
-    with pytest.raises(PendingMigrationsError, match="expected .*1d76c3d761ff"):
+    with pytest.raises(PendingMigrationsError, match="expected .*8a32e9d4c671"):
         Database(database_url)
