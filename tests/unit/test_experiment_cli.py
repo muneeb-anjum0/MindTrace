@@ -226,3 +226,28 @@ def test_worker_continues_after_incompatible_experiment(monkeypatch) -> None:
     assert result.exit_code == 0, result.output
     assert calls == ["legacy", "compatible"]
     assert "unknown provenance" in result.output
+
+
+def test_doctor_reports_unavailable_nvidia_smi(monkeypatch) -> None:
+    import mindtrace.cli.main as cli
+
+    class FakeAdapter:
+        def __init__(self, *_args):
+            pass
+
+        def resolve_binary(self):
+            return None
+
+        def runtime_version(self):
+            return None
+
+    def missing_smi(*_args, **_kwargs):
+        raise FileNotFoundError("nvidia-smi unavailable")
+
+    monkeypatch.setattr(cli, "LlamaCppAdapter", FakeAdapter)
+    monkeypatch.setattr(cli.subprocess, "run", missing_smi)
+    result = CliRunner().invoke(app, ["doctor", "--json"])
+    assert result.exit_code == 0, result.output
+    report = json.loads(result.output)
+    assert report["nvidia_smi"] is None
+    assert "nvidia-smi unavailable" in report["nvidia_smi_error"]

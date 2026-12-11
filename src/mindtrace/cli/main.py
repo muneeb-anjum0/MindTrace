@@ -251,12 +251,19 @@ def doctor(
     settings = get_settings()
     runtime = LlamaCppAdapter(settings.llama_server_url, settings.llama_server_binary)
     binary = runtime.resolve_binary()
-    nvidia = subprocess.run(
-        ["nvidia-smi", "--query-gpu=name,memory.total,driver_version", "--format=csv,noheader"],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    try:
+        nvidia = subprocess.run(
+            ["nvidia-smi", "--query-gpu=name,memory.total,driver_version", "--format=csv,noheader"],
+            capture_output=True,
+            text=True,
+            timeout=5.0,
+            check=False,
+        )
+        nvidia_output = nvidia.stdout.strip() if nvidia.returncode == 0 else None
+        nvidia_error = nvidia.stderr.strip() if nvidia.returncode != 0 else None
+    except (OSError, subprocess.SubprocessError) as exc:
+        nvidia_output = None
+        nvidia_error = str(exc)
     report: dict[str, Any] = {
         "mindtrace_version": __version__,
         "python": platform.python_version(),
@@ -266,8 +273,8 @@ def doctor(
         "llama_runtime_version": runtime.runtime_version(),
         "database_url": settings.database_url,
         "model_dirs": [str(path) for path in settings.model_dirs],
-        "nvidia_smi": nvidia.stdout.strip() if nvidia.returncode == 0 else None,
-        "nvidia_smi_error": nvidia.stderr.strip() if nvidia.returncode != 0 else None,
+        "nvidia_smi": nvidia_output,
+        "nvidia_smi_error": nvidia_error,
     }
     if machine_readable:
         console.print_json(json.dumps(report))
