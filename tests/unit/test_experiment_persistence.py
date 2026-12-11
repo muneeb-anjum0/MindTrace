@@ -485,3 +485,37 @@ def test_elapsed_time_budget_fails_pending_tasks_and_finishes_experiment(
         assert task.state == "permanent_failure"
         assert task.error_class == "ExecutionTimeBudgetExceeded"
         assert event is not None
+
+
+def test_reused_low_level_owner_cannot_reclaim_same_task(
+    migrated_database: Database,
+) -> None:
+    dataset = load_jsonl(SEED_DATASET, dataset_id="core", version="1.0.0")
+    specification, plan = _experiment_plan(dataset)
+    specification = specification.model_copy(
+        update={"retry_policy": specification.retry_policy.model_copy(update={"max_attempts": 2})}
+    )
+    _register_model(migrated_database)
+    with migrated_database.session() as session:
+        repository = ExperimentRepository(session)
+        experiment_id = repository.create(specification, dataset, plan)
+        repository.queue(experiment_id)
+        session.commit()
+    with migrated_database.session() as session:
+        task_id = TaskQueue(session).claim_next("reused-owner", experiment_id=experiment_id)
+    assert task_id is not None
+    with migrated_database.session() as session:
+        task = session.get(ExecutionTaskRecord, task_id)
+        lease = session.get(WorkerLeaseRecord, 1)
+        assert task is not None and lease is not None
+        task.lease_expires_at = 0
+        lease.expires_at = 0
+        session.commit()
+    with migrated_database.session() as session:
+        with pytest.raises(WorkerLeaseLostError, match="cannot reclaim"):
+            TaskQueue(session).claim_next("reused-owner", experiment_id=experiment_id)
+    with migrated_database.session() as session:
+        assert TaskQueue(session).claim_next("fresh-owner", experiment_id=experiment_id) == task_id
+    with migrated_database.session() as session:
+        with pytest.raises(WorkerLeaseLostError):
+            TaskQueue(session).mark_running("reused-owner", task_id)
