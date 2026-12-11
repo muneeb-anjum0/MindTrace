@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased — Phase 2 experiment engine
+
+- Added versioned datasets, strict experiment specifications and deterministic
+  mutation/task planning
+- Added Alembic-backed experiment, evaluation and durable queue persistence
+- Added sequential worker execution, retries, lease recovery and lifecycle
+  controls
+- Added evaluation statistics, immutable manifests and safe JSON/CSV exports
+- Added CLI workflows and documented the local smoke-test configuration
+
 ## Phase 1 hardening
 
 - Made unit tests independent of machine-local model files and added a marked real-model integration test

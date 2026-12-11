@@ -13,9 +13,20 @@ from alembic import command as alembic_command
 from alembic.config import Config as AlembicConfig
 from rich.console import Console
 from rich.table import Table
+from sqlalchemy import select
 
 from mindtrace import __version__
 from mindtrace.config.settings import get_settings
+from mindtrace.experiments.datasets import load_jsonl, load_seed_dataset
+from mindtrace.experiments.reporting import (
+    analysis_report,
+    create_manifest,
+    experiment_summary,
+    export_results,
+)
+from mindtrace.experiments.service import ExperimentService
+from mindtrace.experiments.specification import ExperimentSpecification, load_specification
+from mindtrace.experiments.worker import ExperimentWorker
 from mindtrace.inference.discovery import discover_models
 from mindtrace.inference.llama import InferenceError, LlamaCppAdapter
 from mindtrace.persistence.database import (
@@ -25,21 +36,125 @@ from mindtrace.persistence.database import (
     InferenceResponse,
     RuntimeConfiguration,
 )
+from mindtrace.persistence.experiment_models import DatasetVersion
+from mindtrace.persistence.experiment_repositories import ExperimentRepository
 from mindtrace.persistence.repositories import ModelRepository
 
 app = typer.Typer(help="MindTrace local LLM experimentation platform")
 models_app = typer.Typer(help="Discover and inspect local GGUF models")
 runtime_app = typer.Typer(help="Inspect the local inference runtime")
 database_app = typer.Typer(help="Manage the application database schema")
+datasets_app = typer.Typer(help="Import and inspect versioned benchmark datasets")
+experiments_app = typer.Typer(help="Plan and execute reproducible experiments")
 app.add_typer(models_app, name="models")
 app.add_typer(runtime_app, name="runtime")
 app.add_typer(database_app, name="db")
+app.add_typer(datasets_app, name="datasets")
+app.add_typer(experiments_app, name="experiment")
 console = Console()
 
 
 def _database() -> Database:
     settings = get_settings()
     return Database(settings.database_url)
+
+
+def _experiment_service(database: Database) -> ExperimentService:
+    return ExperimentService(database, fingerprint_cache_dir=Path("data/cache"))
+
+
+def _load_prepared_experiment(
+    specification_path: Path,
+    *,
+    approve_over_budget: bool,
+) -> tuple[ExperimentService, ExperimentSpecification, Any]:
+    try:
+        specification = load_specification(specification_path)
+        service = _experiment_service(_database())
+        prepared = service.prepare(
+            specification,
+            allow_over_budget=approve_over_budget,
+        )
+    except (OSError, ValueError) as exc:
+        raise typer.BadParameter(str(exc)) from exc
+    return service, specification, prepared
+
+
+def _plan_summary(prepared: Any, approved: bool) -> dict[str, Any]:
+    specification = prepared.specification
+    over_budget = len(prepared.plan.tasks) > specification.max_inference_count or (
+        specification.execution_time_budget_seconds is not None
+        and prepared.plan.estimated_runtime_seconds is not None
+        and prepared.plan.estimated_runtime_seconds > specification.execution_time_budget_seconds
+    )
+    return {
+        "name": specification.name,
+        "dataset_id": prepared.dataset.dataset_id,
+        "dataset_version": prepared.dataset.version,
+        "dataset_fingerprint": prepared.plan.dataset_fingerprint,
+        "dataset_case_count": len(prepared.dataset.select(specification.case_ids)),
+        "model_ids": list(prepared.models),
+        "model_fingerprints": {
+            model_id: model.fingerprint for model_id, model in prepared.models.items()
+        },
+        "planned_inference_count": len(prepared.plan.tasks),
+        "max_inference_count": specification.max_inference_count,
+        "mutation_skips": [
+            {"case_id": skipped.case_id, "strategy": skipped.strategy, "reason": skipped.reason}
+            for skipped in prepared.plan.skipped_mutations
+        ],
+        "estimated_runtime_seconds": prepared.plan.estimated_runtime_seconds,
+        "runtime_estimate_source": prepared.plan.runtime_estimate_source,
+        "execution_time_budget_seconds": specification.execution_time_budget_seconds,
+        "over_budget": over_budget,
+        "over_budget_approved": over_budget and approved,
+        "seed": specification.seed,
+        "repetitions": specification.repetitions,
+    }
+
+
+def _emit_json(value: Any) -> None:
+    console.print_json(json.dumps(value, ensure_ascii=False))
+
+
+def _render_experiment_summary(summary: dict[str, object]) -> None:
+    table = Table(title=f"Experiment {summary['experiment_id']}")
+    table.add_column("Measure")
+    table.add_column("Value")
+    for key in (
+        "name",
+        "state",
+        "planned_tasks",
+        "task_states",
+        "root_seed",
+        "estimated_runtime_seconds",
+        "runtime_estimate_source",
+        "measured_wall_seconds",
+        "mean_inference_duration_seconds",
+    ):
+        table.add_row(key, str(summary.get(key)))
+    console.print(table)
+
+
+def _render_analysis(report: dict[str, Any]) -> None:
+    groups = cast(dict[str, dict[str, Any]], report["groups"])
+    comparisons = cast(list[dict[str, Any]], report["paired_comparisons"])
+    table = Table(title="Model / Category / Strategy Statistics")
+    table.add_column("Group")
+    table.add_column("Accuracy")
+    table.add_column("95% Wilson CI")
+    table.add_column("Coverage")
+    table.add_column("Errors")
+    for group, values in groups.items():
+        table.add_row(
+            group,
+            str(values["accuracy"]),
+            f"{values['accuracy_ci_lower']} .. {values['accuracy_ci_upper']}",
+            str(values["coverage"]),
+            str(values["errors"]),
+        )
+    console.print(table)
+    console.print_json(json.dumps({"paired_comparisons": comparisons}))
 
 
 @database_app.command("upgrade")
@@ -329,6 +444,343 @@ def runtime_status(machine_readable: bool = typer.Option(False, "--json")) -> No
         for key, value in status.items():
             table.add_row(key, str(value))
         console.print(table)
+
+
+@datasets_app.command("validate")
+def datasets_validate(
+    source: Path,
+    dataset_id: str = typer.Option(..., "--id"),
+    version: str = typer.Option(..., "--version"),
+) -> None:
+    try:
+        dataset = load_jsonl(source, dataset_id, version)
+    except (OSError, ValueError) as exc:
+        raise typer.BadParameter(str(exc)) from exc
+    category_counts: dict[str, int] = {}
+    for case in dataset.cases:
+        category_counts[case.category] = category_counts.get(case.category, 0) + 1
+    _emit_json(
+        {
+            "dataset_id": dataset.dataset_id,
+            "version": dataset.version,
+            "fingerprint": dataset.fingerprint(),
+            "case_count": len(dataset.cases),
+            "category_counts": category_counts,
+        }
+    )
+
+
+@datasets_app.command("import")
+def datasets_import(
+    source: Path,
+    dataset_id: str = typer.Option(..., "--id"),
+    version: str = typer.Option(..., "--version"),
+) -> None:
+    try:
+        dataset = _experiment_service(_database()).import_dataset(source, dataset_id, version)
+    except (OSError, ValueError) as exc:
+        raise typer.BadParameter(str(exc)) from exc
+    _emit_json(
+        {
+            "dataset_id": dataset.dataset_id,
+            "version": dataset.version,
+            "fingerprint": dataset.fingerprint(),
+            "case_count": len(dataset.cases),
+        }
+    )
+
+
+@datasets_app.command("list")
+def datasets_list(machine_readable: bool = typer.Option(False, "--json")) -> None:
+    datasets: dict[tuple[str, str], dict[str, Any]] = {}
+    with _database().session() as session:
+        for record in session.scalars(
+            select(DatasetVersion).order_by(DatasetVersion.dataset_id, DatasetVersion.version)
+        ):
+            datasets[(record.dataset_id, record.version)] = {
+                "dataset_id": record.dataset_id,
+                "version": record.version,
+                "fingerprint": record.fingerprint,
+                "case_count": record.case_count,
+                "source": "imported",
+            }
+    if ("core", "1.0.0") not in datasets:
+        seed = load_seed_dataset()
+        datasets[(seed.dataset_id, seed.version)] = {
+            "dataset_id": seed.dataset_id,
+            "version": seed.version,
+            "fingerprint": seed.fingerprint(),
+            "case_count": len(seed.cases),
+            "source": "bundled",
+        }
+    values = list(datasets.values())
+    if machine_readable:
+        _emit_json(values)
+        return
+    table = Table(title="Versioned Datasets")
+    table.add_column("Dataset")
+    table.add_column("Version")
+    table.add_column("Cases")
+    table.add_column("Source")
+    table.add_column("Fingerprint")
+    for item in values:
+        table.add_row(
+            str(item["dataset_id"]),
+            str(item["version"]),
+            str(item["case_count"]),
+            str(item["source"]),
+            str(item["fingerprint"]),
+        )
+    console.print(table)
+
+
+@datasets_app.command("inspect")
+def datasets_inspect(
+    dataset_id: str,
+    version: str,
+    machine_readable: bool = typer.Option(False, "--json"),
+) -> None:
+    try:
+        dataset = _experiment_service(_database()).load_dataset(dataset_id, version)
+    except ValueError as exc:
+        raise typer.BadParameter(str(exc)) from exc
+    summary = {
+        "dataset_id": dataset.dataset_id,
+        "version": dataset.version,
+        "fingerprint": dataset.fingerprint(),
+        "case_count": len(dataset.cases),
+        "categories": sorted({case.category for case in dataset.cases}),
+    }
+    if machine_readable:
+        _emit_json(summary)
+    else:
+        table = Table(title=f"Dataset {dataset_id}@{version}")
+        table.add_column("Field")
+        table.add_column("Value")
+        for key, value in summary.items():
+            table.add_row(key, str(value))
+        console.print(table)
+
+
+@experiments_app.command("plan")
+def experiment_plan(
+    specification_path: Path,
+    approve_over_budget: bool = typer.Option(
+        False,
+        "--approve-over-budget",
+        help="Explicitly allow plans above a configured workload or runtime budget",
+    ),
+    machine_readable: bool = typer.Option(False, "--json"),
+) -> None:
+    _service, _specification, prepared = _load_prepared_experiment(
+        specification_path,
+        approve_over_budget=approve_over_budget,
+    )
+    result = _plan_summary(prepared, approve_over_budget)
+    if machine_readable:
+        _emit_json(result)
+    else:
+        table = Table(title="Experiment Plan")
+        table.add_column("Measure")
+        table.add_column("Value")
+        for key in (
+            "name",
+            "dataset_id",
+            "dataset_version",
+            "dataset_case_count",
+            "model_ids",
+            "planned_inference_count",
+            "max_inference_count",
+            "estimated_runtime_seconds",
+            "runtime_estimate_source",
+            "execution_time_budget_seconds",
+            "over_budget_approved",
+            "seed",
+            "repetitions",
+        ):
+            table.add_row(key, str(result[key]))
+        console.print(table)
+
+
+@experiments_app.command("create")
+def experiment_create(
+    specification_path: Path,
+    approve_over_budget: bool = typer.Option(False, "--approve-over-budget"),
+) -> None:
+    service, _specification, prepared = _load_prepared_experiment(
+        specification_path,
+        approve_over_budget=approve_over_budget,
+    )
+    over_budget = bool(_plan_summary(prepared, approve_over_budget)["over_budget"])
+    experiment_id = service.create(
+        prepared,
+        over_budget_approved=over_budget and approve_over_budget,
+    )
+    _emit_json(
+        {
+            "experiment_id": experiment_id,
+            "state": "validated",
+            "plan": _plan_summary(prepared, approve_over_budget),
+        }
+    )
+
+
+@experiments_app.command("list")
+def experiments_list(machine_readable: bool = typer.Option(False, "--json")) -> None:
+    with _database().session() as session:
+        items = [
+            {
+                "experiment_id": item.id,
+                "name": item.name,
+                "state": item.state,
+                "created_at": item.created_at.isoformat(),
+            }
+            for item in ExperimentRepository(session).list_all()
+        ]
+    if machine_readable:
+        _emit_json(items)
+        return
+    table = Table(title="Experiments")
+    table.add_column("ID")
+    table.add_column("Name")
+    table.add_column("State")
+    table.add_column("Created")
+    for item in items:
+        table.add_row(item["experiment_id"], item["name"], item["state"], item["created_at"])
+    console.print(table)
+
+
+@experiments_app.command("run")
+def experiment_run(
+    experiment_id: str,
+    max_tasks: int | None = typer.Option(None, min=1),
+    wait: bool = typer.Option(True, "--wait/--no-wait"),
+) -> None:
+    database = _database()
+    with database.session() as session:
+        repository = ExperimentRepository(session)
+        record = repository.get(experiment_id)
+        if record is None:
+            raise typer.BadParameter(f"unknown experiment ID: {experiment_id}")
+        if record.state in {"validated", "paused"}:
+            repository.queue(experiment_id)
+            session.commit()
+        elif record.state not in {"queued", "running"}:
+            raise typer.BadParameter(f"experiment cannot run from state {record.state}")
+    worker = ExperimentWorker(database, get_settings())
+    processed = worker.run(experiment_id, max_tasks=max_tasks, wait=wait)
+    _emit_json(
+        {
+            "experiment_id": experiment_id,
+            "processed_tasks": processed,
+            "summary": experiment_summary(database, experiment_id),
+        }
+    )
+
+
+@experiments_app.command("status")
+def experiment_status(
+    experiment_id: str,
+    machine_readable: bool = typer.Option(False, "--json"),
+) -> None:
+    summary = experiment_summary(_database(), experiment_id)
+    if machine_readable:
+        _emit_json(summary)
+        return
+    _render_experiment_summary(summary)
+
+
+@experiments_app.command("summary")
+def experiment_summary_command(
+    experiment_id: str,
+    machine_readable: bool = typer.Option(False, "--json"),
+) -> None:
+    summary = experiment_summary(_database(), experiment_id)
+    if machine_readable:
+        _emit_json(summary)
+    else:
+        _render_experiment_summary(summary)
+
+
+def _experiment_transition(experiment_id: str, action: str) -> None:
+    with _database().session() as session:
+        repository = ExperimentRepository(session)
+        if action == "pause":
+            repository.pause(experiment_id)
+        elif action == "resume":
+            repository.resume(experiment_id)
+        else:
+            repository.cancel(experiment_id)
+        record = repository.get(experiment_id)
+        if record is None:
+            raise typer.BadParameter(f"unknown experiment ID: {experiment_id}")
+        session.commit()
+        state = record.state
+    _emit_json({"experiment_id": experiment_id, "action": action, "state": state})
+
+
+@experiments_app.command("pause")
+def experiment_pause(experiment_id: str) -> None:
+    _experiment_transition(experiment_id, "pause")
+
+
+@experiments_app.command("resume")
+def experiment_resume(experiment_id: str) -> None:
+    _experiment_transition(experiment_id, "resume")
+
+
+@experiments_app.command("cancel")
+def experiment_cancel(experiment_id: str) -> None:
+    _experiment_transition(experiment_id, "cancel")
+
+
+@experiments_app.command("stats")
+def experiment_stats(
+    experiment_id: str,
+    machine_readable: bool = typer.Option(False, "--json"),
+) -> None:
+    report = analysis_report(_database(), experiment_id).to_dict()
+    if machine_readable:
+        _emit_json(report)
+        return
+    _render_analysis(report)
+
+
+@experiments_app.command("manifest")
+def experiment_manifest(experiment_id: str) -> None:
+    _emit_json(create_manifest(_database(), experiment_id))
+
+
+@experiments_app.command("export")
+def experiment_export(
+    experiment_id: str,
+    destination: Path,
+    export_format: str = typer.Option("json", "--format", case_sensitive=False),
+    overwrite: bool = typer.Option(False, "--overwrite"),
+) -> None:
+    try:
+        export_results(
+            _database(),
+            experiment_id,
+            destination,
+            format=export_format.lower(),
+            overwrite=overwrite,
+        )
+    except (OSError, ValueError) as exc:
+        raise typer.BadParameter(str(exc)) from exc
+    console.print(f"Exported experiment {experiment_id} to {destination}")
+
+
+@app.command("stats")
+def stats_alias(
+    experiment_id: str,
+    machine_readable: bool = typer.Option(False, "--json"),
+) -> None:
+    report = analysis_report(_database(), experiment_id).to_dict()
+    if machine_readable:
+        _emit_json(report)
+    else:
+        _render_analysis(report)
 
 
 @app.command("serve")

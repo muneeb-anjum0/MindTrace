@@ -118,3 +118,7 @@ records a separate focused hardening pass before Phase 2.
   are intentionally rejected.
 - Previously stored telemetry using the generic `llama.cpp` label is retained
   unchanged because its actual runtime version cannot be reconstructed.
+
+The Phase 1 verification record above remains historical and unchanged. The
+follow-on experiment engine and its separate verification record are documented
+in [Phase 2](./phase-02.md).

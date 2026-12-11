@@ -49,6 +49,7 @@ packages = ["src/mindtrace"]
 
 [tool.hatch.build.targets.wheel.force-include]
 migrations = "mindtrace/migrations"
+"datasets/seed/core-v1.jsonl" = "mindtrace/data/seed/core-v1.jsonl"
 
 [tool.ruff]
 target-version = "py312"

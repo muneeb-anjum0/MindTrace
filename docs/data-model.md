@@ -1,7 +1,7 @@
 # Data model
 
-Phase 1 persists models, runtime configurations, inference requests/responses,
-execution telemetry and application events.
+Phase 2 extends the Phase 1 inference records with versioned datasets,
+reproducible experiments, durable task execution, and immutable manifests.
 
 ```mermaid
 erDiagram
@@ -9,6 +9,61 @@ erDiagram
     string id PK
     string path
     string fingerprint
+  }
+  DATASET_VERSIONS {
+    string dataset_id PK
+    string version PK
+    string fingerprint
+    json content
+  }
+  EXPERIMENTS {
+    string id PK
+    string dataset_id FK
+    string dataset_version FK
+    string specification_fingerprint
+    string state
+    int root_seed
+  }
+  PROMPT_VARIANTS {
+    string id PK
+    string case_id
+    string strategy
+    text prompt
+    int seed
+  }
+  EXECUTION_TASKS {
+    string id PK
+    string experiment_id FK
+    string model_id FK
+    string variant_id FK
+    int inference_response_id FK
+    string state
+    int seed
+  }
+  EXECUTION_ATTEMPTS {
+    int id PK
+    string task_id FK
+    string request_id FK
+    int attempt_number
+    string state
+  }
+  EVALUATION_RESULTS {
+    int id PK
+    string task_id FK
+    int response_id FK
+    string outcome
+    float score
+  }
+  EXPERIMENT_MANIFESTS {
+    int id PK
+    string experiment_id FK
+    string fingerprint
+    json manifest
+  }
+  WORKER_LEASES {
+    int id PK
+    string owner_id
+    float expires_at
   }
   INFERENCE_REQUESTS {
     string id PK
@@ -26,6 +81,16 @@ erDiagram
     string runtime_version
   }
   MODELS ||--o{ INFERENCE_REQUESTS : selected_for
+  DATASET_VERSIONS ||--o{ EXPERIMENTS : snapshots
+  EXPERIMENTS ||--o{ EXECUTION_TASKS : plans
+  MODELS ||--o{ EXECUTION_TASKS : evaluates
+  PROMPT_VARIANTS ||--o{ EXECUTION_TASKS : prompts
+  EXECUTION_TASKS ||--o{ EXECUTION_ATTEMPTS : retries
+  EXECUTION_ATTEMPTS ||--o| INFERENCE_REQUESTS : submits
+  EXECUTION_TASKS ||--o| INFERENCE_RESPONSES : persists
+  EXECUTION_TASKS ||--o| EVALUATION_RESULTS : evaluates
+  INFERENCE_RESPONSES ||--o{ EVALUATION_RESULTS : assessed_by
+  EXPERIMENTS ||--o| EXPERIMENT_MANIFESTS : manifests
   INFERENCE_REQUESTS ||--o{ INFERENCE_RESPONSES : produces
   INFERENCE_REQUESTS ||--o{ EXECUTION_TELEMETRY : records
   RUNTIME_CONFIGURATIONS {
@@ -46,3 +111,9 @@ owns schema creation and upgrades. Application database initialization checks
 `alembic_version` against the application's current revision and rejects a
 fresh or outdated database; it never creates tables implicitly. Apply with
 `uv run alembic upgrade head` before using persistence commands.
+
+The worker lease is a singleton row used to serialize inference workers. Task
+claims, lease updates, attempt records and lifecycle events are coordinated
+through transactions. Dataset content and experiment specifications are stored
+as snapshots so later imports or specification edits cannot alter a queued
+run.
