@@ -717,3 +717,50 @@ def test_telemetry_migration_preserves_existing_values_and_allows_unknown(tmp_pa
         assert telemetry is not None and telemetry.cpu_fallback is True
         telemetry.cpu_fallback = None
         session.commit()
+
+
+def test_worker_instances_have_distinct_fencing_ids_even_with_same_label(tmp_path: Path) -> None:
+    database = _database(tmp_path)
+    settings = Settings(_env_file=None)
+    first = ExperimentWorker(database, settings, worker_id="shared-label")
+    second = ExperimentWorker(database, settings, worker_id="shared-label")
+    assert first.worker_id != second.worker_id
+    assert first.worker_id.startswith("shared-label-")
+    assert second.worker_id.startswith("shared-label-")
+    assert first._run_lock.acquire(blocking=False)
+    try:
+        with pytest.raises(RuntimeError, match="cannot run concurrently"):
+            first.run("unused")
+    finally:
+        first._run_lock.release()
+
+
+def test_restarted_worker_with_same_label_fences_expired_attempt(tmp_path: Path) -> None:
+    from mindtrace.persistence.task_queue import TaskQueue, WorkerLeaseLostError
+
+    database = _database(tmp_path)
+    model = tmp_path / "model.gguf"
+    model.write_bytes(b"worker fencing")
+    experiment_id = _create_experiment(database, model, tmp_path / "cache", max_attempts=2)
+    settings = Settings(_env_file=None)
+    first = ExperimentWorker(database, settings, worker_id="same-label")
+    second = ExperimentWorker(database, settings, worker_id="same-label")
+    with database.session() as session:
+        task_id = TaskQueue(session).claim_next(first.worker_id, experiment_id=experiment_id)
+    assert task_id is not None
+    with database.session() as session:
+        task = session.get(ExecutionTaskRecord, task_id)
+        lease = session.get(WorkerLeaseRecord, 1)
+        assert task is not None and lease is not None
+        task.lease_expires_at = 0
+        lease.expires_at = 0
+        session.commit()
+    with database.session() as session:
+        assert (
+            TaskQueue(session).claim_next(second.worker_id, experiment_id=experiment_id) == task_id
+        )
+    with database.session() as session:
+        with pytest.raises(WorkerLeaseLostError):
+            TaskQueue(session).mark_running(first.worker_id, task_id)
+    with database.session() as session:
+        TaskQueue(session).mark_running(second.worker_id, task_id)
