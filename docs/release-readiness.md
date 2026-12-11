@@ -69,11 +69,11 @@ Status records direct inspection during the continuation, not coverage or certif
 | `src/mindtrace/api/dependencies.py` | Pending independent review |
 | `src/mindtrace/api/errors.py` | Pending independent review |
 | `src/mindtrace/api/main.py` | Pending independent review |
-| `src/mindtrace/api/middleware.py` | Pending independent review |
+| `src/mindtrace/api/middleware.py` | Inspected in continuation; loopback Host, origin and body limits reviewed |
 | `src/mindtrace/api/routes/__init__.py` | Pending independent review |
 | `src/mindtrace/api/routes/datasets.py` | Inspected in continuation |
 | `src/mindtrace/api/routes/experiments.py` | Pending independent review |
-| `src/mindtrace/api/routes/models.py` | Pending independent review |
+| `src/mindtrace/api/routes/models.py` | Inspected in continuation; discovery and runtime validation reviewed |
 | `src/mindtrace/api/routes/results.py` | Pending independent review |
 | `src/mindtrace/api/routes/system.py` | Pending independent review |
 | `src/mindtrace/api/schemas.py` | Pending independent review |
@@ -93,7 +93,7 @@ Status records direct inspection during the continuation, not coverage or certif
 | `src/mindtrace/experiments/specification.py` | Pending independent review |
 | `src/mindtrace/experiments/statistics.py` | Pending independent review |
 | `src/mindtrace/experiments/worker.py` | Pending independent review |
-| `src/mindtrace/inference/discovery.py` | Pending independent review |
+| `src/mindtrace/inference/discovery.py` | Inspected in continuation; symlink escape rejected with regression coverage; local file replacement race remains documented |
 | `src/mindtrace/inference/llama.py` | Pending independent review |
 | `src/mindtrace/persistence/database.py` | Pending independent review |
 | `src/mindtrace/persistence/experiment_models.py` | Pending independent review |
@@ -123,3 +123,5 @@ Status records direct inspection during the continuation, not coverage or certif
 | `alembic.ini` | Pending independent review |
 
 - High-severity fencing defect: low-level queue callers could reuse the same owner identifier after a lease expired, allowing stale operations to appear current. New attempts persist owner IDs and reject reuse for the same task; workers generate a fresh owner for each claim. Pre-migration owners with no reliable evidence remain unknown.
+
+- Medium-severity filesystem finding: model discovery previously followed a file symlink outside a configured model root. Discovery now resolves and bounds candidate paths, with tests for outside, inside and broken symlinks. Concurrent local file replacement remains outside this path-check guarantee.

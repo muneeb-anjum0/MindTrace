@@ -131,8 +131,13 @@ def discover_models(model_dirs: list[Path], cache_dir: Path) -> list[DiscoveredM
     for root in model_dirs:
         if not root.exists():
             continue
-        for path in sorted(root.rglob("*.gguf")):
-            if not path.is_file() or path in seen:
+        resolved_root = root.resolve(strict=True)
+        for candidate in sorted(root.rglob("*.gguf")):
+            try:
+                path = candidate.resolve(strict=True)
+            except OSError:
+                continue
+            if not path.is_relative_to(resolved_root) or not path.is_file() or path in seen:
                 continue
             seen.add(path)
             now = datetime.now(UTC)
