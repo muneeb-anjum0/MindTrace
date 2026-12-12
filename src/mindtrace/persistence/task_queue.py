@@ -432,6 +432,8 @@ class TaskQueue:
                 for key, value in values.items():
                     setattr(result, key, value)
             task.state = transition_task(TaskState.EVALUATING, TaskState.SUCCEEDED).value
+            task.error_class = None
+            task.error_message = None
             task.worker_id = None
             task.lease_expires_at = None
             task.updated_at = now

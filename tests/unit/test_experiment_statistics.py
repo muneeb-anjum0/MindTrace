@@ -66,6 +66,13 @@ def test_reports_measured_coverage_error_counts_and_paired_comparisons() -> None
     assert comparison.exact_sign_test_p_value == 1.0
 
 
+def test_statistics_require_an_observation_for_every_planned_task() -> None:
+    observations = [_observation("baseline", "case-1", EvaluationOutcome.CORRECT)]
+
+    with pytest.raises(ValueError, match="each planned task must have an observation"):
+        analyze(observations, planned_count=2)
+
+
 def test_paired_statistics_reject_duplicate_task_observations() -> None:
     observations = [
         _observation("baseline", "case-1", EvaluationOutcome.CORRECT),

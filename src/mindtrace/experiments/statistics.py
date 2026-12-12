@@ -158,8 +158,8 @@ def _sign_test_p_value(differences: list[float]) -> float | None:
 
 
 def analyze(observations: list[EvaluationObservation], planned_count: int) -> AnalysisReport:
-    if planned_count < len(observations):
-        raise ValueError("planned_count cannot be less than the supplied observations")
+    if planned_count != len(observations):
+        raise ValueError("each planned task must have an observation, including incomplete tasks")
     grouped: dict[tuple[str, str, str], list[EvaluationObservation]] = defaultdict(list)
     for observation in observations:
         grouped[(observation.model_id, observation.category, observation.strategy)].append(

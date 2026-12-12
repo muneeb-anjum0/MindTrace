@@ -14,7 +14,7 @@ from mindtrace.config.settings import Settings
 from mindtrace.experiments.datasets import DatasetSnapshot, load_jsonl
 from mindtrace.experiments.evaluation import EVALUATOR_VERSION, EvaluationResult, EvaluatorRegistry
 from mindtrace.experiments.planner import plan_experiment
-from mindtrace.experiments.reporting import create_manifest, export_results
+from mindtrace.experiments.reporting import analysis_report, create_manifest, export_results
 from mindtrace.experiments.specification import ExperimentSpecification
 from mindtrace.experiments.worker import ExperimentWorker, InferenceProvider
 from mindtrace.inference.discovery import fingerprint
@@ -280,8 +280,14 @@ def test_worker_retries_inference_errors_and_records_each_attempt(tmp_path: Path
             )
         )
         assert [attempt.state for attempt in attempts] == ["retryable_failure", "succeeded"]
+        assert attempts[0].error_class == "InferenceError"
+        task = session.scalar(select(ExecutionTaskRecord))
+        assert task is not None and task.error_class is None and task.error_message is None
         telemetry = list(session.scalars(select(ExecutionTelemetry)))
         assert sorted(item.error_class is None for item in telemetry) == [False, True]
+    report = analysis_report(database, experiment_id)
+    assert sum(group.errors for group in report.groups.values()) == 0
+    assert sum(group.correct for group in report.groups.values()) == 1
 
 
 def test_evaluation_retry_reuses_persisted_inference_response(tmp_path: Path) -> None:
@@ -484,7 +490,7 @@ def test_manifest_is_immutable_and_exports_are_atomic_and_csv_safe(
     )
     assert len(manifest["execution"]["runtime_configurations"]) == 1
     assert manifest["evaluator_version"] == EVALUATOR_VERSION
-    assert manifest["mutation_engine_version"] == "1.1.0"
+    assert manifest["mutation_engine_version"] == "1.2.0"
     task_schedule = manifest["execution"]["task_schedule"]
     assert len(task_schedule) == 1
     assert task_schedule[0]["ordinal"] == 0
@@ -527,7 +533,7 @@ def test_methodology_provenance_survives_upgrade_and_rejects_resume(
         record = session.get(ExperimentRecord, experiment_id)
         assert record is not None
         assert record.evaluator_version == EVALUATOR_VERSION
-        assert record.mutation_engine_version == "1.1.0"
+        assert record.mutation_engine_version == "1.2.0"
     monkeypatch.setattr(experiment_repositories, "EVALUATOR_VERSION", "future-version")
     worker = ExperimentWorker(database, Settings(_env_file=None, gpu_layers=0))
     with pytest.raises(ValueError, match="methodology is unknown or incompatible"):
@@ -816,3 +822,59 @@ def test_cancellation_during_inference_preserves_completed_result(tmp_path: Path
         assert experiment is not None and experiment.state == "cancelled"
         assert task is not None and task.state == "succeeded"
         assert result is not None and result.outcome == "correct"
+
+
+def test_worker_checks_planned_model_fingerprint_not_updated_registry(tmp_path: Path) -> None:
+    database = _database(tmp_path)
+    model = tmp_path / "model.gguf"
+    model.write_bytes(b"planned model")
+    cache = tmp_path / "cache"
+    experiment_id = _create_experiment(database, model, cache)
+    model.write_bytes(b"different model content")
+    changed_fingerprint = f"sha256:{fingerprint(model, cache)}"
+    with database.session() as session:
+        record = session.get(ModelRecord, "model-a")
+        assert record is not None
+        record.fingerprint = changed_fingerprint
+        session.commit()
+    provider = FakeProvider("Mars")
+    worker = ExperimentWorker(
+        database,
+        Settings(_env_file=None, gpu_layers=0),
+        provider_factory=lambda *_: provider,
+        fingerprint_cache_dir=cache,
+    )
+    with pytest.raises(RuntimeError, match="changed after experiment planning"):
+        worker.run(experiment_id)
+    assert provider.inference_calls == 0
+    assert not provider.started_paths
+
+
+def test_worker_rejects_changed_persisted_dataset_before_inference(tmp_path: Path) -> None:
+    from mindtrace.persistence.experiment_models import DatasetVersion
+
+    database = _database(tmp_path)
+    model = tmp_path / "model.gguf"
+    model.write_bytes(b"dataset integrity")
+    cache = tmp_path / "cache"
+    experiment_id = _create_experiment(database, model, cache)
+    with database.session() as session:
+        record = session.get(DatasetVersion, ("core", "1.0.0"))
+        assert record is not None
+        changed = dict(record.content)
+        cases = [dict(item) for item in changed["cases"]]
+        cases[0]["baseline_prompt"] = "Changed after planning"
+        changed["cases"] = cases
+        record.content = changed
+        session.commit()
+    provider = FakeProvider("Mars")
+    worker = ExperimentWorker(
+        database,
+        Settings(_env_file=None),
+        provider_factory=lambda *_: provider,
+        fingerprint_cache_dir=cache,
+    )
+    with pytest.raises(RuntimeError, match="dataset does not match the planned fingerprint"):
+        worker.run(experiment_id)
+    assert provider.inference_calls == 0
+    assert not provider.started_paths

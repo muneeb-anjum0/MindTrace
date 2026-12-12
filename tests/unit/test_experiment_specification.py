@@ -100,3 +100,15 @@ def test_dataset_rejects_duplicate_case_ids(tmp_path: Path) -> None:
 
     with pytest.raises(DatasetValidationError, match="duplicate dataset case ID"):
         load_jsonl(path, dataset_id="duplicate", version="1")
+
+
+def test_specification_rejects_duplicate_generation_settings() -> None:
+    value = {
+        **_specification(),
+        "generation_configs": [
+            {"max_tokens": 16, "temperature": 0.0},
+            {"max_tokens": 16, "temperature": 0.0, "top_p": 1.0},
+        ],
+    }
+    with pytest.raises(ValidationError, match="generation_configs must be unique"):
+        ExperimentSpecification.model_validate(value)

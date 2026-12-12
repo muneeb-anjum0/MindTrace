@@ -126,6 +126,19 @@ def plan_experiment(
             + ", ".join(incompatible_evaluators)
         )
 
+    baseline_count = (
+        len(specification.model_ids)
+        * len(cases)
+        * len(specification.generation_configs)
+        * specification.repetitions
+    )
+    if baseline_count > 1_000_000:
+        raise PlanningBudgetError("planned inference count exceeds the absolute limit of 1000000")
+    if baseline_count > specification.max_inference_count and not allow_over_budget:
+        raise PlanningBudgetError(
+            f"planned inference count is at least {baseline_count} and exceeds configured cap "
+            f"{specification.max_inference_count}; rerun with explicit over-budget approval"
+        )
     engine = MutationEngine()
     variants: dict[str, list[PromptVariant]] = {}
     skipped: list[SkippedMutation] = []
@@ -157,6 +170,21 @@ def plan_experiment(
                 skipped.append(SkippedMutation(case.case_id, selection.strategy, str(exc)))
         variants[case.case_id] = case_variants
 
+    planned_count = (
+        len(specification.model_ids)
+        * sum(len(case_variants) for case_variants in variants.values())
+        * len(specification.generation_configs)
+        * specification.repetitions
+    )
+    if planned_count > 1_000_000:
+        raise PlanningBudgetError("planned inference count exceeds the absolute limit of 1000000")
+    if planned_count > specification.max_inference_count and not allow_over_budget:
+        raise PlanningBudgetError(
+            f"planned inference count {planned_count} exceeds configured cap "
+            f"{specification.max_inference_count}; rerun with explicit over-budget approval"
+        )
+    dataset_fingerprint = dataset.fingerprint()
+    specification_fingerprint = _fingerprint(specification)
     planned: list[tuple[str, str, DatasetCase, PromptVariant, GenerationSettings, int, int]] = []
     for model_id in specification.model_ids:
         for case in cases:
@@ -181,12 +209,6 @@ def plan_experiment(
                                 task_seed,
                             )
                         )
-
-    if len(planned) > specification.max_inference_count and not allow_over_budget:
-        raise PlanningBudgetError(
-            f"planned inference count {len(planned)} exceeds configured cap "
-            f"{specification.max_inference_count}; rerun with explicit over-budget approval"
-        )
 
     tasks_by_model: dict[
         str, list[tuple[str, str, DatasetCase, PromptVariant, GenerationSettings, int, int]]
@@ -214,8 +236,8 @@ def plan_experiment(
         task_seed,
     ) in enumerate(planned):
         identity: dict[str, object] = {
-            "specification": _fingerprint(specification),
-            "dataset_fingerprint": dataset.fingerprint(),
+            "specification": specification_fingerprint,
+            "dataset_fingerprint": dataset_fingerprint,
             "model_id": model_id,
             "model_fingerprint": model_fingerprint,
             "case_id": case.case_id,
@@ -256,8 +278,8 @@ def plan_experiment(
             "rerun with explicit over-budget approval"
         )
     return ExperimentPlan(
-        specification_fingerprint=_fingerprint(specification),
-        dataset_fingerprint=dataset.fingerprint(),
+        specification_fingerprint=specification_fingerprint,
+        dataset_fingerprint=dataset_fingerprint,
         mutation_engine_version=MUTATION_ENGINE_VERSION,
         evaluator_version=EVALUATOR_VERSION,
         tasks=tuple(tasks),

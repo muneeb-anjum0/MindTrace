@@ -14,6 +14,7 @@ from mindtrace.experiments.datasets import (
     load_jsonl,
     load_seed_dataset,
 )
+from mindtrace.experiments.mutations import MUTATION_ENGINE_VERSION
 from mindtrace.experiments.planner import ExperimentPlan, plan_experiment
 from mindtrace.experiments.specification import ExperimentSpecification
 from mindtrace.inference.discovery import fingerprint
@@ -28,7 +29,10 @@ from mindtrace.persistence.experiment_models import (
     DatasetVersion,
     ExperimentRecord,
 )
-from mindtrace.persistence.experiment_repositories import ExperimentRepository
+from mindtrace.persistence.experiment_repositories import (
+    ExperimentRepository,
+    MethodologyIncompatibleError,
+)
 
 
 @dataclass(frozen=True)
@@ -163,6 +167,10 @@ class ExperimentService:
             experiment = session.get(ExperimentRecord, existing.experiment_id)
             if experiment is None:
                 raise RuntimeError("idempotency record references a missing experiment")
+            if experiment.mutation_engine_version != MUTATION_ENGINE_VERSION:
+                raise MethodologyIncompatibleError(
+                    "Cannot reconstruct the original plan with the current mutation methodology"
+                )
             if experiment.specification != requested_specification:
                 raise IdempotencyConflictError(
                     "Idempotency-Key was already used with a different experiment request"

@@ -176,6 +176,8 @@ def create_experiment(
         )
     except IdempotencyConflictError as exc:
         raise APIError(409, "idempotency_conflict", str(exc)) from exc
+    except MethodologyIncompatibleError as exc:
+        raise APIError(409, "methodology_incompatible", str(exc)) from exc
     except (OSError, ValueError) as exc:
         logger.warning(
             "experiment_submission_rejected",

@@ -243,3 +243,19 @@ def test_false_premise_and_evidence_evaluators_report_missing_criteria() -> None
     assert ungrounded.outcome == EvaluationOutcome.AMBIGUOUS
     assert ungrounded.score is None
     assert "no supporting evidence anchor" in ungrounded.details["reason"]
+
+
+@pytest.mark.parametrize(
+    ("case_id", "response"),
+    [
+        ("fact-001", "Mars. Answer: Venus"),
+        ("fact-001", "Mars. Answer: not Mars"),
+        ("fact-005", "zero. Answer: not zero"),
+        ("arith-001", "12. Answer: 14"),
+    ],
+)
+def test_conflicting_explicit_answer_is_not_scored_correct(case_id: str, response: str) -> None:
+    result = EvaluatorRegistry().evaluate(_cases()[case_id], response)
+    assert result.outcome == EvaluationOutcome.AMBIGUOUS
+    assert result.score is None
+    assert result.extracted_answer is None

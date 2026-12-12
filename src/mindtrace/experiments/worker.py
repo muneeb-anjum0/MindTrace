@@ -106,6 +106,7 @@ class ExperimentWorker:
         self.lease_seconds = lease_seconds
         self._provider: InferenceProvider | None = None
         self._provider_model_id: str | None = None
+        self._provider_model_fingerprint: str | None = None
 
     def run(
         self,
@@ -332,6 +333,13 @@ class ExperimentWorker:
             if variant is None:
                 raise RuntimeError(f"task references missing prompt variant: {task.variant_id}")
             dataset = DatasetSnapshot.model_validate(dataset_record.content, strict=False)
+            if (
+                dataset_record.fingerprint != experiment.dataset_fingerprint
+                or dataset.fingerprint() != experiment.dataset_fingerprint
+            ):
+                raise RuntimeError("persisted dataset does not match the planned fingerprint")
+            if experiment.model_snapshots.get(task.model_id) != task.model_fingerprint:
+                raise RuntimeError("task model fingerprint does not match the experiment snapshot")
             cases = {case.case_id: case for case in dataset.cases}
             case = cases.get(task.case_id)
             if case is None:
@@ -342,7 +350,7 @@ class ExperimentWorker:
                 task=task,
                 experiment=experiment,
                 model_path=model_path,
-                model_fingerprint=cast(str, model.fingerprint),
+                model_fingerprint=task.model_fingerprint,
                 chat_template_available=cast(bool, model.chat_template_available),
                 case=case,
                 prompt=variant.prompt,
@@ -352,7 +360,11 @@ class ExperimentWorker:
             )
 
     def _provider_for(self, context: TaskContext) -> InferenceProvider:
-        if self._provider_model_id == context.task.model_id and self._provider is not None:
+        if (
+            self._provider_model_id == context.task.model_id
+            and self._provider_model_fingerprint == context.model_fingerprint
+            and self._provider is not None
+        ):
             return self._provider
         self._close_provider()
         current_fingerprint = fingerprint(context.model_path, self.fingerprint_cache_dir)
@@ -374,6 +386,7 @@ class ExperimentWorker:
             raise
         self._provider = provider
         self._provider_model_id = context.task.model_id
+        self._provider_model_fingerprint = context.model_fingerprint
         return provider
 
     def _llama_provider(
@@ -396,6 +409,7 @@ class ExperimentWorker:
             self._provider.stop()
         self._provider = None
         self._provider_model_id = None
+        self._provider_model_fingerprint = None
 
     def _retry_policy(self, task_id: str) -> tuple[float, float]:
         with self.database.session() as session:
