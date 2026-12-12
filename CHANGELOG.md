@@ -2,6 +2,9 @@
 
 ## Unreleased — engineering audit
 
+- Allow cancellation from the paused dashboard state.
+- Link direct-inference runtime configuration to its request without claiming unverified device use.
+- Clean temporary API exports after unexpected failures and distinguish missing experiments from internal statistics errors.
 - Require case-specific curated text for paraphrase interventions and version mutation methodology 1.2.0.
 - Mark conflicting explicit answers ambiguous and version evaluator methodology 1.2.0.
 - Clear prior task-level errors after successful retries while retaining attempt history.
