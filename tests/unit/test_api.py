@@ -634,6 +634,14 @@ def test_result_routes_reject_missing_and_unavailable_data_and_clean_failed_expo
     assert failed_export.status_code == 409
     assert temporary_paths and all(not path.exists() for path in temporary_paths)
 
+    def unexpected_failure(*_args: Any, **_kwargs: Any) -> None:
+        raise RuntimeError("unexpected export failure")
+
+    monkeypatch.setattr(result_routes, "export_results", unexpected_failure)
+    with pytest.raises(RuntimeError, match="unexpected export failure"):
+        client.get(f"/api/v1/experiments/{experiment_id}/export")
+    assert all(not path.exists() for path in temporary_paths)
+
 
 def test_replay_rejects_unknown_and_incompatible_methodology(
     api_client: tuple[TestClient, Database, Path],

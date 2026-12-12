@@ -60,10 +60,8 @@ def experiment_statistics(
     experiment_id: str,
     database: Annotated[Database, Depends(get_database)],
 ) -> dict[str, Any]:
-    try:
-        return analysis_report(database, experiment_id).to_dict()
-    except ValueError as exc:
-        raise APIError(404, "experiment_not_found", str(exc)) from exc
+    _require_experiment(database, experiment_id)
+    return analysis_report(database, experiment_id).to_dict()
 
 
 @router.get("/{experiment_id}/manifest")
@@ -120,7 +118,7 @@ def download_export(
     except ValueError as exc:
         path.unlink(missing_ok=True)
         raise APIError(409, "export_unavailable", str(exc)) from exc
-    except OSError:
+    except Exception:
         path.unlink(missing_ok=True)
         raise
     media_types = {
