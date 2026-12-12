@@ -45,3 +45,22 @@ native binary has not been established. Treat GGUFs as trusted inputs, keep
 services on loopback, and do not expose or use the RPC backend. Consult the
 [upstream security advisories](https://github.com/ggml-org/llama.cpp/security/advisories)
 and verify native build provenance and patches before relying on untrusted models.
+
+## Local native build provenance (2026-12-12)
+
+The CPU build reports source revision `64812a72bed8cc8b4c7430771c0d69cac7f813ad`;
+the source checkout is shallow and its CMake cache reports Release,
+`GGML_CUDA=OFF`, and `GGML_RPC=OFF`. The CUDA bundle's `VERSION.txt` reports
+revision `1579b02545274244eb159d204218d8dfab37baf0`, CUDA 12.8.1 and a
+2026-12-05 build date; its complete CMake configuration and signed build
+attestation were not available. GitHub's source comparisons show both reported
+revisions descend from tag `b8146` (the stated fixed tag for
+[GHSA-3p4r-fq3f-q74v](https://github.com/ggml-org/llama.cpp/security/advisories/GHSA-3p4r-fq3f-q74v))
+and `b7824` (the stated fixed tag for
+[GHSA-96jg-mvhq-q7q7](https://github.com/ggml-org/llama.cpp/security/advisories/GHSA-96jg-mvhq-q7q7)).
+This establishes reported source ancestry, not that the installed executables
+were built without modification from those sources. The reviewed
+[RPC advisory](https://github.com/ggml-org/llama.cpp/security/advisories/GHSA-j8rj-fmpv-wcxw)
+does not provide a fixed version; the CPU build has RPC disabled, while the
+CUDA bundle's RPC compile configuration is unverified. Keep RPC disabled and
+continue to treat native binaries and model files as trusted local inputs.

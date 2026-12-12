@@ -250,6 +250,8 @@ class LlamaCppAdapter:
             build_info = None
         if isinstance(build_info, str) and build_info.strip():
             return build_info.strip()
+        if self.process is None or self.process.poll() is not None:
+            return None
         binary = self.resolve_binary()
         if binary is None:
             return None
