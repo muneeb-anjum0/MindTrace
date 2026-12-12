@@ -73,7 +73,7 @@ Status records direct inspection during the continuation, not coverage or certif
 | `src/mindtrace/api/middleware.py` | Inspected in continuation; loopback Host, origin and body limits reviewed |
 | `src/mindtrace/api/routes/__init__.py` | Pending independent review |
 | `src/mindtrace/api/routes/datasets.py` | Inspected in continuation |
-| `src/mindtrace/api/routes/experiments.py` | Pending independent review |
+| `src/mindtrace/api/routes/experiments.py` | Inspected; lifecycle, idempotency and replay handling reviewed |
 | `src/mindtrace/api/routes/models.py` | Inspected in continuation; discovery and runtime validation reviewed |
 | `src/mindtrace/api/routes/results.py` | Pending independent review |
 | `src/mindtrace/api/routes/system.py` | Pending independent review |
@@ -86,20 +86,20 @@ Status records direct inspection during the continuation, not coverage or certif
 | `src/mindtrace/domain/models.py` | Pending independent review |
 | `src/mindtrace/experiments/__init__.py` | Pending independent review |
 | `src/mindtrace/experiments/datasets.py` | Inspected in continuation |
-| `src/mindtrace/experiments/evaluation.py` | Pending independent review |
-| `src/mindtrace/experiments/mutations.py` | Pending independent review |
-| `src/mindtrace/experiments/planner.py` | Pending independent review |
+| `src/mindtrace/experiments/evaluation.py` | Inspected; explicit-answer conflict fixed and evaluator versioned |
+| `src/mindtrace/experiments/mutations.py` | Inspected; wrapper mislabeled as paraphrase replaced with curated input and versioned |
+| `src/mindtrace/experiments/planner.py` | Inspected; workload precheck and fingerprint reuse added |
 | `src/mindtrace/experiments/reporting.py` | Pending independent review |
-| `src/mindtrace/experiments/service.py` | Pending independent review |
-| `src/mindtrace/experiments/specification.py` | Pending independent review |
-| `src/mindtrace/experiments/statistics.py` | Pending independent review |
-| `src/mindtrace/experiments/worker.py` | Pending independent review |
+| `src/mindtrace/experiments/service.py` | Inspected; incompatible historical idempotent plan reconstruction rejected |
+| `src/mindtrace/experiments/specification.py` | Inspected; curated paraphrase parameters added |
+| `src/mindtrace/experiments/statistics.py` | Inspected; case clustering and matching reviewed |
+| `src/mindtrace/experiments/worker.py` | Inspected; planned model fingerprint verification corrected |
 | `src/mindtrace/inference/discovery.py` | Inspected in continuation; symlink escape rejected with regression coverage; local file replacement race remains documented |
 | `src/mindtrace/inference/llama.py` | Pending independent review |
-| `src/mindtrace/persistence/database.py` | Pending independent review |
-| `src/mindtrace/persistence/experiment_models.py` | Pending independent review |
-| `src/mindtrace/persistence/experiment_repositories.py` | Pending independent review |
-| `src/mindtrace/persistence/repositories.py` | Pending independent review |
+| `src/mindtrace/persistence/database.py` | Inspected; migration enforcement and SQLite configuration reviewed |
+| `src/mindtrace/persistence/experiment_models.py` | Inspected; constraints, task ownership and provenance fields reviewed |
+| `src/mindtrace/persistence/experiment_repositories.py` | Inspected; lifecycle transitions now acquire a write lock and refresh state |
+| `src/mindtrace/persistence/repositories.py` | Inspected; registry and event persistence reviewed |
 | `src/mindtrace/persistence/task_queue.py` | Inspected in continuation; attempt-owner reuse defect fixed and tested |
 | `tests/integration/test_experiment_engine.py` | Pending independent review |
 | `tests/integration/test_local_model.py` | Pending independent review |
@@ -132,3 +132,16 @@ Status records direct inspection during the continuation, not coverage or certif
 
 - Latest portable verification: 164 passed, 3 opt-in skips, 81% overall coverage; dataset 91%, evaluation 88%, planner 94%, statistics 98%, worker 86%, queue 91%, experiment repository 89%, reporting 86%, API experiment routes 90%, dataset routes 97%, model routes 97%, middleware 87%. Dashboard subprocess execution is not represented by source coverage.
 - Queue owner IDs act as bearer identifiers: separate callers that deliberately share a currently live owner ID cannot be distinguished. Fresh worker claim IDs and same-task historical owner checks protect normal worker operation; low-level callers must not share live IDs. Earlier attempts without reliably recorded owners remain unknown.
+
+- High scientific findings fixed: `paraphrasing` previously only wrapped the baseline, and an accepted answer followed by a conflicting explicit answer could be scored correct. Mutation and evaluator methodologies were bumped to 1.2.0; historical results are unchanged and incompatible runs are fenced. Curated paraphrase meaning still requires human review.
+- High reporting finding fixed for new completions: a successful retry retained the previous task error and inflated error counts. Historical task records were not rewritten.
+- High resource finding fixed: planner previously materialized the full product before its budget check and recomputed dataset fingerprints per task. It now checks the baseline and final counts before task allocation, enforces an absolute one-million-task bound, and computes fingerprints once.
+- Native CPU revision and the CUDA bundle's declared revision both descend from fixed tags for two upstream GGUF parsing advisories. CPU CMake cache has RPC and CUDA off; CUDA build configuration and binary attestation remain unavailable, and the RPC advisory has no established fixed version. See `docs/security.md`.
+
+- High reproducibility finding fixed: worker execution compared against the mutable model registry fingerprint instead of the task snapshot. It now checks the planned task fingerprint and tracks that fingerprint when reusing a provider; a regression test proves changed content is rejected before inference.
+
+- High concurrency finding fixed: lifecycle transitions could use stale session state after a worker claim or another transition. Pause, resume and cancel now acquire the SQLite write lock before refreshing the current state; deterministic stale-read interleavings verify pause versus claim and repeated cancellation.
+- Worker execution now verifies persisted dataset content and model identities against the planned fingerprints. Duplicate generation settings are rejected at specification validation rather than failing during persistence.
+- Statistics now require one observation for every planned task, including incomplete tasks, so missing observations cannot inflate group coverage. External runtime servers without build information are no longer attributed the version of an unrelated local binary.
+- The most recent file inventory records 25 fully inspected entries, 3 partially inspected entries and 45 pending entries out of 73. These counts are audit progress, not a certification of correctness.
+- Final portable verification after these changes: 181 passed, 3 opt-in real-model tests skipped, 81% overall coverage; Ruff formatting and lint, strict Mypy, fresh migration and schema drift checks passed. A separate real Qwen CPU experiment passed. The rebuilt distribution installed in an isolated environment, launched its CLI, loaded 48 bundled seed cases and enforced the incomplete-observation guard.
