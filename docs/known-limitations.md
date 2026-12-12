@@ -1,8 +1,8 @@
 # Known limitations
 
 - MindTrace is a single-user local application. The API has no authentication;
-  keep API and dashboard bound to loopback unless a separate security boundary
-  is configured.
+  keep API, dashboard and runtime bound to loopback. Network exposure and
+  untrusted GGUF files are outside the supported workflow.
 - The default SQLite worker lease serializes inference. Parallel inference
   workers are not supported by the current resource-management design.
 - The worker is a foreground process. Process supervision, automatic service

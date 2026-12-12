@@ -72,5 +72,7 @@ Keep API and dashboard on loopback unless a separate security boundary is
 provided. The default worker is sequential and runs in the foreground; a
 service manager is not included. See [known limitations](../known-limitations.md).
 
-Phase 3 implementation, local verification, remote CI and publishing are
-complete. Do not begin the next phase until explicitly authorized.
+At the time of this report, Phase 3 implementation, local verification, remote
+CI and code pushes were complete. This historical statement does not claim a
+published GitHub release or package; see the current
+[release record](../release-readiness.md).
