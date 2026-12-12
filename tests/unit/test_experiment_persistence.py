@@ -571,3 +571,54 @@ def test_repeated_cancellation_is_rejected_without_losing_tasks(
         tasks = list(session.scalars(select(ExecutionTaskRecord)))
         assert experiment is not None and experiment.state == "cancelled"
         assert tasks and all(task.state == "cancelled" for task in tasks)
+
+
+def test_pause_refreshes_state_after_worker_claims(migrated_database: Database) -> None:
+    dataset = load_jsonl(SEED_DATASET, dataset_id="core", version="1.0.0")
+    specification, plan = _experiment_plan(dataset)
+    _register_model(migrated_database)
+    with migrated_database.session() as session:
+        repository = ExperimentRepository(session)
+        experiment_id = repository.create(specification, dataset, plan)
+        repository.queue(experiment_id)
+        session.commit()
+    with migrated_database.session() as stale_session:
+        stale = stale_session.get(ExperimentRecord, experiment_id)
+        assert stale is not None and stale.state == "queued"
+        with migrated_database.session() as worker_session:
+            task_id = TaskQueue(worker_session).claim_next(
+                "pause-race", experiment_id=experiment_id
+            )
+            assert task_id is not None
+        ExperimentRepository(stale_session).pause(experiment_id)
+        stale_session.commit()
+    with migrated_database.session() as session:
+        experiment = session.get(ExperimentRecord, experiment_id)
+        task = session.get(ExecutionTaskRecord, task_id)
+        assert experiment is not None and experiment.state == "pausing"
+        assert task is not None and task.state == "claimed"
+
+
+def test_repeated_lifecycle_request_refreshes_stale_session(migrated_database: Database) -> None:
+    from mindtrace.domain.experiments import StateTransitionError
+
+    dataset = load_jsonl(SEED_DATASET, dataset_id="core", version="1.0.0")
+    specification, plan = _experiment_plan(dataset)
+    _register_model(migrated_database)
+    with migrated_database.session() as session:
+        repository = ExperimentRepository(session)
+        experiment_id = repository.create(specification, dataset, plan)
+        repository.queue(experiment_id)
+        session.commit()
+    with migrated_database.session() as stale_session:
+        stale = stale_session.get(ExperimentRecord, experiment_id)
+        assert stale is not None and stale.state == "queued"
+        with migrated_database.session() as other_session:
+            ExperimentRepository(other_session).cancel(experiment_id)
+            other_session.commit()
+        with pytest.raises(StateTransitionError):
+            ExperimentRepository(stale_session).cancel(experiment_id)
+        stale_session.rollback()
+    with migrated_database.session() as session:
+        experiment = session.get(ExperimentRecord, experiment_id)
+        assert experiment is not None and experiment.state == "cancelled"
