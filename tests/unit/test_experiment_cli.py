@@ -4,9 +4,11 @@ import json
 from collections.abc import Iterator
 from datetime import UTC, datetime
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import select
 from typer.testing import CliRunner
 
 from mindtrace.api.dependencies import get_database
@@ -15,7 +17,7 @@ from mindtrace.api.main import create_app
 from mindtrace.cli.main import app
 from mindtrace.config.settings import Settings, get_settings
 from mindtrace.inference.discovery import fingerprint
-from mindtrace.persistence.database import Database, ModelRecord
+from mindtrace.persistence.database import Database, ModelRecord, RuntimeConfiguration
 
 
 @pytest.fixture(autouse=True)
@@ -124,6 +126,74 @@ def test_worker_start_command_is_exposed() -> None:
 
     assert result.exit_code == 0, result.output
     assert "Continuously claim queued experiment tasks" in result.output
+
+
+def test_infer_records_request_configuration_without_claiming_device_use(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import mindtrace.cli.main as cli
+
+    monkeypatch.chdir(tmp_path)
+    database_url = f"sqlite:///{tmp_path / 'infer.db'}"
+    monkeypatch.setenv("MINDTRACE_DATABASE_URL", database_url)
+    monkeypatch.setenv("MINDTRACE_GPU_LAYERS", "-1")
+    runner = CliRunner()
+    assert runner.invoke(app, ["db", "upgrade"]).exit_code == 0
+    database = Database(database_url)
+    with database.session() as session:
+        session.add(
+            ModelRecord(
+                id="model",
+                path="model.gguf",
+                filename="model.gguf",
+                file_size=1,
+                architecture=None,
+                quantization=None,
+                parameter_count=None,
+                context_length=None,
+                chat_template_available=False,
+                compatibility="unknown",
+                fingerprint="sha256:test",
+                is_multimodal_projector=False,
+                discovered_at=datetime.now(UTC),
+            )
+        )
+        session.commit()
+
+    class FakeAdapter:
+        def __init__(self, *_args):
+            pass
+
+        def start(self, _path):
+            pass
+
+        def stop(self):
+            pass
+
+        def runtime_version(self):
+            return None
+
+        def resolve_binary(self):
+            return None
+
+        def infer(self, *_args, **_kwargs):
+            return SimpleNamespace(
+                request_id="request-1",
+                content="answer",
+                prompt_tokens=1,
+                completion_tokens=1,
+                duration_seconds=1.0,
+                first_token_seconds=None,
+                throughput=1.0,
+                raw={},
+            )
+
+    monkeypatch.setattr(cli, "LlamaCppAdapter", FakeAdapter)
+    result = runner.invoke(app, ["infer", "--model", "model", "--prompt", "question"])
+    assert result.exit_code == 0, result.output
+    with database.session() as session:
+        assert session.get(ModelRecord, "model").compatibility == "verified"
+        assert session.scalar(select(RuntimeConfiguration)).request_id == "request-1"
 
 
 def test_dashboard_disables_interactive_prompt_and_usage_telemetry(

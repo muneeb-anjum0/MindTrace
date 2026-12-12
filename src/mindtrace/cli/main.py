@@ -464,6 +464,7 @@ def infer(
         )
         session.add(
             RuntimeConfiguration(
+                request_id=result.request_id,
                 server_url=settings.llama_server_url,
                 binary_path=str(adapter.resolve_binary())
                 if adapter.resolve_binary() is not None
@@ -474,9 +475,8 @@ def infer(
                 created_at=datetime.now(UTC),
             )
         )
-        cast(Any, record).compatibility = (
-            "verified-cpu" if settings.gpu_layers <= 0 else "verified-gpu"
-        )
+        # A successful request verifies model compatibility, not actual device offload.
+        cast(Any, record).compatibility = "verified"
         session.commit()
     console.print(result.content)
 
