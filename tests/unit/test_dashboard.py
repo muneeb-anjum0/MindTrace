@@ -218,6 +218,7 @@ def test_dashboard_lifecycle_controls_reflect_api_state(monkeypatch: Any) -> Non
 
     next(button for button in app.button if button.label == "Pause").click().run()
     assert state["value"] == "paused"
+    assert any(button.label == "Cancel" for button in app.button)
     next(button for button in app.button if button.label == "Resume").click().run()
     assert state["value"] == "running"
     next(button for button in app.button if button.label == "Cancel").click().run()

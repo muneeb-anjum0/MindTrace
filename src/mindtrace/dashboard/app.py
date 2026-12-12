@@ -301,7 +301,7 @@ with experiment_tab:
                     )
                     if transition is not None:
                         st.rerun()
-                if state in {"queued", "running", "pausing"} and st.button("Cancel"):
+                if state in {"queued", "running", "pausing", "paused"} and st.button("Cancel"):
                     transition = api_request(
                         "POST",
                         f"/api/v1/experiments/{experiment_id}/cancel",
