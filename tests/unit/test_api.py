@@ -713,3 +713,54 @@ def test_invalid_dataset_import_is_atomic(api_client: tuple[TestClient, Database
     assert response.status_code == 422
     with database.session() as session:
         assert session.get(DatasetVersion, ("atomic-check", "1")) is None
+
+
+def test_idempotent_retry_does_not_reconstruct_incompatible_historical_plan(
+    api_client: tuple[TestClient, Database, Path],
+) -> None:
+    client, database, _ = api_client
+    payload = {"specification": _specification()}
+    headers = {"Idempotency-Key": "old-methodology"}
+    created = client.post("/api/v1/experiments", json=payload, headers=headers)
+    assert created.status_code == 201
+    experiment_id = created.json()["experiment_id"]
+    with database.session() as session:
+        record = session.get(ExperimentRecord, experiment_id)
+        assert record is not None
+        record.mutation_engine_version = "1.1.0"
+        session.commit()
+    retried = client.post("/api/v1/experiments", json=payload, headers=headers)
+    assert retried.status_code == 409
+    assert retried.json()["error"]["code"] == "methodology_incompatible"
+    with database.session() as session:
+        assert len(list(session.scalars(select(ExperimentRecord)))) == 1
+
+
+def test_previous_methodology_cannot_be_resumed_or_replayed(
+    api_client: tuple[TestClient, Database, Path],
+) -> None:
+    client, database, _ = api_client
+    created = client.post(
+        "/api/v1/experiments",
+        json={"specification": _specification()},
+        headers={"Idempotency-Key": "previous-version"},
+    )
+    assert created.status_code == 201
+    experiment_id = created.json()["experiment_id"]
+    assert client.post(f"/api/v1/experiments/{experiment_id}/pause").status_code == 200
+    with database.session() as session:
+        experiment = session.get(ExperimentRecord, experiment_id)
+        assert experiment is not None
+        experiment.evaluator_version = "1.1.0"
+        experiment.mutation_engine_version = "1.1.0"
+        session.commit()
+    resume = client.post(f"/api/v1/experiments/{experiment_id}/resume")
+    assert resume.status_code == 409
+    assert resume.json()["error"]["code"] == "methodology_incompatible"
+    assert client.post(f"/api/v1/experiments/{experiment_id}/cancel").status_code == 200
+    replay = client.post(
+        f"/api/v1/experiments/{experiment_id}/replay",
+        headers={"Idempotency-Key": "previous-version-replay"},
+    )
+    assert replay.status_code == 409
+    assert replay.json()["error"]["code"] == "replay_methodology_incompatible"

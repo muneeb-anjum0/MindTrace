@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from mindtrace.experiments.datasets import DatasetCase
 from mindtrace.experiments.specification import MutationSelection
 
-MUTATION_ENGINE_VERSION = "1.1.0"
+MUTATION_ENGINE_VERSION = "1.2.0"
 
 
 @dataclass(frozen=True)
@@ -83,13 +83,19 @@ class MutationEngine:
         rng = random.Random(seed)
 
         if strategy == "paraphrasing":
-            style = parameters.get("style", "direct")
-            if style == "formal":
-                prompt = f"Please provide a direct response to the following inquiry:\n{prompt}"
-            elif style == "concise":
-                prompt = f"Answer this, briefly: {prompt}"
-            else:
-                prompt = f"Restated as a question to answer: {prompt}"
+            case_id = parameters.get("case_id")
+            text = parameters.get("text")
+            if not isinstance(case_id, str) or not isinstance(text, str):
+                raise MutationNotApplicableError(
+                    "paraphrasing requires a curated case_id and replacement text"
+                )
+            if case_id != case.case_id:
+                raise MutationNotApplicableError(
+                    f"curated paraphrase is not for dataset case {case.case_id}"
+                )
+            if " ".join(text.split()).casefold() == " ".join(prompt.split()).casefold():
+                raise MutationNotApplicableError("paraphrase must differ from the baseline prompt")
+            prompt = text
         elif strategy == "distractor_context":
             context = parameters.get("context")
             if not isinstance(context, str):

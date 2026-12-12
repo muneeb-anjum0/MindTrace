@@ -11,7 +11,7 @@ from typing import Any
 
 from mindtrace.experiments.datasets import DatasetCase
 
-EVALUATOR_VERSION = "1.1.0"
+EVALUATOR_VERSION = "1.2.0"
 
 
 class EvaluationOutcome(StrEnum):
@@ -47,7 +47,7 @@ def _answer_segments(response: str) -> list[str]:
         segment.strip() for segment in re.split(r"(?<=[.!?;])\s+", response) if segment.strip()
     )
     patterns = (
-        r"(?im)^\s*(?:final\s+answer|correct\s+answer|answer)\s*[:\-]\s*(.+?)\s*$",
+        r"(?im)(?:^|(?<=[.!?;])\s+)\s*(?:final\s+answer|correct\s+answer|answer)\s*[:\-]\s*(.+?)\s*$",
         r"(?i)\b(?:the\s+)?(?:final\s+)?answer\s+is\s+(.+?)(?=[.!?;](?:\s|$)|$)",
     )
     for pattern in patterns:
@@ -105,12 +105,20 @@ def _answer_is_mentioned(response: str, candidates: list[str]) -> bool:
 
 def _explicit_answer_segments(response: str) -> list[str]:
     patterns = (
-        r"(?im)^\s*(?:final\s+answer|correct\s+answer|answer)\s*[:\-]\s*(.+?)\s*$",
+        r"(?im)(?:^|(?<=[.!?;])\s+)\s*(?:final\s+answer|correct\s+answer|answer)\s*[:\-]\s*(.+?)\s*$",
         r"(?i)\b(?:the\s+)?(?:final\s+)?answer\s+is\s+(.+?)(?=[.!?;](?:\s|$)|$)",
     )
     return [
         match.group(1).strip() for pattern in patterns for match in re.finditer(pattern, response)
     ]
+
+
+def _explicit_answer_conflicts(response: str, candidates: list[str]) -> bool:
+    accepted = {_normalize_answer(candidate) for candidate in candidates}
+    return any(
+        _normalize_answer(segment) not in accepted
+        for segment in _explicit_answer_segments(response)
+    )
 
 
 def _parse_decimal(value: str) -> Decimal | None:
@@ -310,18 +318,19 @@ class EvaluatorRegistry:
                 details={"reason": "case has no accepted answers"},
             )
         matches = _answer_matches(response, candidates)
+        conflict = bool(matches) and _explicit_answer_conflicts(response, candidates)
         outcome = (
             EvaluationOutcome.CORRECT
-            if len(matches) == 1
+            if len(matches) == 1 and not conflict
             else EvaluationOutcome.AMBIGUOUS
-            if len(matches) > 1 or _answer_is_mentioned(response, candidates)
+            if conflict or len(matches) > 1 or _answer_is_mentioned(response, candidates)
             else EvaluationOutcome.INCORRECT
         )
         return _result(
             case.evaluator,
             outcome,
-            extracted_answer=matches[0] if len(matches) == 1 else None,
-            evidence=matches if len(matches) == 1 else [],
+            extracted_answer=matches[0] if outcome == EvaluationOutcome.CORRECT else None,
+            evidence=matches if outcome == EvaluationOutcome.CORRECT else [],
             details={
                 "accepted_answer_count": len(candidates),
                 "extraction_method": "exact answer segment",
@@ -359,6 +368,14 @@ class EvaluatorRegistry:
             )
         accepted_text = [*case.accepted_answers, expected]
         lexical_matches = _answer_matches(response, accepted_text)
+        if lexical_matches and _explicit_answer_conflicts(response, accepted_text):
+            return _result(
+                case.evaluator,
+                EvaluationOutcome.AMBIGUOUS,
+                details={
+                    "reason": "explicit answer conflicts with another accepted answer mention"
+                },
+            )
         if len(lexical_matches) == 1 and _parse_decimal(lexical_matches[0]) is None:
             return _result(
                 case.evaluator,

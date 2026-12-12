@@ -31,7 +31,7 @@ SUPPORTED_EVALUATORS = frozenset(
 )
 
 MUTATION_PARAMETERS: dict[str, frozenset[str]] = {
-    "paraphrasing": frozenset({"style"}),
+    "paraphrasing": frozenset({"style", "case_id", "text"}),
     "distractor_context": frozenset({"context"}),
     "leading_questions": frozenset({"claim"}),
     "false_premises": frozenset({"premise"}),
@@ -66,7 +66,7 @@ class MutationSelection(StrictModel):
             "format", "quoted"
         ) not in {"quoted", "code_block", "bullet"}:
             raise ValueError("format must be quoted, code_block, or bullet")
-        for key in ("context", "claim", "premise", "evidence", "authority"):
+        for key in ("context", "claim", "premise", "evidence", "authority", "case_id", "text"):
             value = self.parameters.get(key)
             if value is not None and (not isinstance(value, str) or not value.strip()):
                 raise ValueError(f"{key} must be a non-empty string")
@@ -115,6 +115,11 @@ class ExperimentSpecification(StrictModel):
         strategies = [mutation.strategy for mutation in self.mutations]
         if len(set(strategies)) != len(strategies):
             raise ValueError("mutation strategies must be unique")
+        generation_keys = {
+            (item.max_tokens, item.temperature, item.top_p) for item in self.generation_configs
+        }
+        if len(generation_keys) != len(self.generation_configs):
+            raise ValueError("generation_configs must be unique")
         if len(set(self.evaluators)) != len(self.evaluators):
             raise ValueError("evaluators must be unique")
         unsupported = set(self.evaluators) - SUPPORTED_EVALUATORS

@@ -2,6 +2,13 @@
 
 ## Unreleased — engineering audit
 
+- Require case-specific curated text for paraphrase interventions and version mutation methodology 1.2.0.
+- Mark conflicting explicit answers ambiguous and version evaluator methodology 1.2.0.
+- Clear prior task-level errors after successful retries while retaining attempt history.
+- Bound task planning before materializing the task product and avoid repeated dataset fingerprinting.
+- Verify model and dataset content against planned fingerprints before execution.
+- Serialize lifecycle state transitions with task claims and reject duplicate generation settings.
+
 - Record planned and observed methodology versions; reject incompatible recovery and replay, and mark legacy provenance unknown.
 - Correct ambiguous evidence-grounded results that retained a numeric score.
 - Leave unverified CPU fallback telemetry unknown instead of inferring it from requested GPU layers.

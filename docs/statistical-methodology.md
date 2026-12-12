@@ -90,3 +90,25 @@ manifest creation time and cannot establish what actually ran. Responses for
 legacy manifests therefore mask those unverified labels. Historical results are
 not re-evaluated or rewritten. Experiments with unknown provenance cannot be
 resumed or replayed under a claim of methodological equivalence.
+
+## Curated paraphrases and methodology 1.2
+
+Mutation engine 1.1 labeled prompt wrappers as paraphrases even though they
+retained the original question. Starting with 1.2.0, `paraphrasing` requires
+explicit `case_id` and `text` parameters containing a separately curated
+replacement question. A replacement identical to the baseline is rejected;
+other cases are recorded as skipped. The researcher must independently verify
+that the supplied text preserves the case's meaning and answer. The optional
+legacy `style` parameter is a label only and does not transform the supplied
+text. Results from version 1.1 retain their original stored prompts and labels;
+they are not evidence of paraphrase robustness.
+
+Evaluator 1.2.0 treats an accepted answer followed by a conflicting explicit
+answer as ambiguous. New successful task completions clear prior task-level
+errors while preserving failed attempt records. Earlier persisted task-level
+errors and historical evaluation results are not rewritten. Runs created with
+incompatible evaluator or mutation versions cannot be resumed or replayed by
+the current runtime. Idempotent retries whose original mutation methodology is
+incompatible return a conflict rather than reconstructing a different plan.
+Analysis requires an observation for each planned task, including tasks without
+an evaluation, to prevent missing tasks from inflating group coverage.
