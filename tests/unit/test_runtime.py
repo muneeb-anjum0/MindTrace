@@ -99,6 +99,7 @@ def test_runtime_version_falls_back_to_binary_version(
     binary = tmp_path / "llama-server"
     binary.touch()
     adapter = LlamaCppAdapter("http://127.0.0.1:8080", binary=binary)
+    adapter.process = SimpleNamespace(poll=lambda: None)
 
     def unavailable_props() -> dict[str, object]:
         raise InferenceError("props unavailable")
@@ -459,4 +460,20 @@ def test_runtime_version_returns_none_when_no_verified_source_is_available(
         raise FileNotFoundError("binary disappeared")
 
     monkeypatch.setattr(llama_module.subprocess, "run", missing_binary)
+    assert adapter.runtime_version() is None
+
+
+def test_external_runtime_without_build_info_is_not_attributed_to_local_binary(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    binary = tmp_path / "llama-server"
+    binary.touch()
+    adapter = LlamaCppAdapter("http://127.0.0.1:8080", binary=binary)
+    monkeypatch.setattr(adapter, "_get_props", lambda: {})
+
+    def unexpected(*_args: object, **_kwargs: object) -> None:
+        raise AssertionError("local binary must not identify an external server")
+
+    monkeypatch.setattr(llama_module.subprocess, "run", unexpected)
     assert adapter.runtime_version() is None
