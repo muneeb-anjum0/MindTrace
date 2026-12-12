@@ -6,7 +6,7 @@ import uuid
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
 
@@ -225,7 +225,7 @@ class ExperimentRepository:
         self._event(experiment_id, "experiment.queued", {}, record.updated_at)
 
     def pause(self, experiment_id: str) -> None:
-        record = self._required(experiment_id)
+        record = self._locked_required(experiment_id)
         current = ExperimentState(record.state)
         target = (
             ExperimentState.PAUSED if current == ExperimentState.QUEUED else ExperimentState.PAUSING
@@ -258,7 +258,7 @@ class ExperimentRepository:
             )
 
     def resume(self, experiment_id: str) -> None:
-        record = self._required(experiment_id)
+        record = self._locked_required(experiment_id)
         self.require_compatible_methodology(record)
         record.state = transition_experiment(
             ExperimentState(record.state),
@@ -269,7 +269,7 @@ class ExperimentRepository:
         self._event(experiment_id, "experiment.resumed", {}, record.updated_at)
 
     def cancel(self, experiment_id: str) -> None:
-        record = self._required(experiment_id)
+        record = self._locked_required(experiment_id)
         current = ExperimentState(record.state)
         target = (
             ExperimentState.CANCELLED
@@ -348,6 +348,20 @@ class ExperimentRepository:
         record.updated_at = now
         record.completed_at = now
         self._event(record.id, f"experiment.{record.state}", {}, now)
+
+    def _locked_required(self, experiment_id: str) -> ExperimentRecord:
+        # Acquire SQLite's write lock before observing the state. Refresh even if
+        # the caller's session has already cached an older copy of this row.
+        self.session.execute(
+            update(ExperimentRecord)
+            .where(ExperimentRecord.id == experiment_id)
+            .values(updated_at=ExperimentRecord.updated_at)
+            .execution_options(synchronize_session=False)
+        )
+        record = self.session.get(ExperimentRecord, experiment_id, populate_existing=True)
+        if record is None:
+            raise ValueError(f"unknown experiment ID: {experiment_id}")
+        return record
 
     def _required(self, experiment_id: str) -> ExperimentRecord:
         record = self.get(experiment_id)
