@@ -15,7 +15,7 @@ MindTrace is **not yet release-ready**. This is a resumable audit record, not a 
 | Benchmarks | Partially implemented | `scripts/benchmark.py` ran successfully using synthetic fixtures (5 samples, 1 warmup). Median in-process health request 1.215 ms, six-task planning 1.288 ms, queue claim 2.399 ms, JSON export 3.646 ms. These are small local application-overhead samples, not inference benchmarks. See `docs/benchmarks.md` for three-sample CPU and CUDA runs and limitations; separate synthetic persistence and expired-lease recovery timings are now documented; end-to-end crash recovery is not benchmarked. |
 | Real-model verification | Implemented but unverified | A bounded Qwen CPU smoke passed. A CUDA Qwen request returned Mars with 2,746 MiB GPU memory attributed to the owned server; runtime b1-1579b02. The CUDA binary requires its runtime and NVIDIA library directories on `LD_LIBRARY_PATH`. The eight-task API-driven matched Qwen/Gemma CPU comparison passed, including statistics, manifest, export and queued replay; a real dashboard one-case run and executed replay also completed. |
 | Migration and packaging | Partially implemented | Fresh temporary SQLite migration and `alembic check` passed. Source distribution and wheel built successfully; isolated wheel installation, CLI startup, migration through `e821c6f98472` and bundled 48-case dataset passed after the latest migration. |
-| Architecture and complete source review | Partially implemented | Repository inventory and selected evaluation, reporting and configuration files inspected. Complete all first-party modules, migrations, workflows and documentation. |
+| Architecture and complete source review | Partially implemented | All 73 listed inventory entries have been directly inspected; documentation reconciliation and release assets remain incomplete. |
 | Documentation and release verification | Partially implemented | Reconcile all documents, screenshots, startup instructions, benchmarks and limitations with observed behavior. Run final checks and verify remote CI. |
 | Publication | Blocked | Commit independently verified coherent milestones after reviewing changes; complete final verification before the release claim. No public release or registry publication is authorized. |
 | Out-of-scope features | Intentionally excluded | Phase 4, cloud inference, paid services, multi-user infrastructure and other exclusions in the handover. |
@@ -49,79 +49,79 @@ Status records direct inspection during the continuation, not coverage or certif
 
 | File | Status |
 | --- | --- |
-| `.github/workflows/ci.yml` | Pending independent review |
-| `configs/defaults.yaml` | Pending independent review |
-| `configs/examples/phase2-smoke.yaml` | Pending independent review |
-| `migrations/env.py` | Pending independent review |
-| `migrations/script.py.mako` | Pending independent review |
-| `migrations/versions/1d76c3d761ff_create_phase_1_persistence_tables.py` | Pending independent review |
-| `migrations/versions/4a61d229b2f3_add_api_idempotency_records.py` | Pending independent review |
-| `migrations/versions/8a32e9d4c671_add_experiment_engine.py` | Pending independent review |
-| `migrations/versions/af319be72c84_link_runtime_configurations_to_requests.py` | Pending independent review |
-| `migrations/versions/b317c19642a0_record_methodology_provenance.py` | Pending independent review |
-| `migrations/versions/e821c6f98472_allow_unknown_cpu_fallback.py` | Pending independent review |
+| `.github/workflows/ci.yml` | Inspected; implementation, callers and failure boundaries reviewed |
+| `configs/defaults.yaml` | Inspected; implementation, callers and failure boundaries reviewed |
+| `configs/examples/phase2-smoke.yaml` | Inspected; implementation, callers and failure boundaries reviewed |
+| `migrations/env.py` | Inspected; schema chain, upgrade and downgrade paths reviewed |
+| `migrations/script.py.mako` | Inspected; schema chain, upgrade and downgrade paths reviewed |
+| `migrations/versions/1d76c3d761ff_create_phase_1_persistence_tables.py` | Inspected; schema chain, upgrade and downgrade paths reviewed |
+| `migrations/versions/4a61d229b2f3_add_api_idempotency_records.py` | Inspected; schema chain, upgrade and downgrade paths reviewed |
+| `migrations/versions/8a32e9d4c671_add_experiment_engine.py` | Inspected; schema chain, upgrade and downgrade paths reviewed |
+| `migrations/versions/af319be72c84_link_runtime_configurations_to_requests.py` | Inspected; schema chain, upgrade and downgrade paths reviewed |
+| `migrations/versions/b317c19642a0_record_methodology_provenance.py` | Inspected; schema chain, upgrade and downgrade paths reviewed |
+| `migrations/versions/e821c6f98472_allow_unknown_cpu_fallback.py` | Inspected; schema chain, upgrade and downgrade paths reviewed |
 | `migrations/versions/ed57c1a0e793_record_attempt_owner.py` | Inspected and migration-tested in continuation |
 | `scripts/benchmark.py` | Inspected and extended with synthetic persistence and lease-recovery measurements |
-| `scripts/bootstrap.sh` | Pending independent review |
-| `scripts/doctor.sh` | Pending independent review |
-| `scripts/smoke-test.sh` | Pending independent review |
-| `scripts/start-local.py` | Pending independent review |
-| `src/mindtrace/__init__.py` | Pending independent review |
-| `src/mindtrace/api/dependencies.py` | Pending independent review |
-| `src/mindtrace/api/errors.py` | Pending independent review |
-| `src/mindtrace/api/main.py` | Pending independent review |
+| `scripts/bootstrap.sh` | Inspected; implementation, callers and failure boundaries reviewed |
+| `scripts/doctor.sh` | Inspected; implementation, callers and failure boundaries reviewed |
+| `scripts/smoke-test.sh` | Inspected; implementation, callers and failure boundaries reviewed |
+| `scripts/start-local.py` | Inspected; implementation, callers and failure boundaries reviewed |
+| `src/mindtrace/__init__.py` | Inspected; implementation, callers and failure boundaries reviewed |
+| `src/mindtrace/api/dependencies.py` | Inspected; implementation, callers and failure boundaries reviewed |
+| `src/mindtrace/api/errors.py` | Inspected; implementation, callers and failure boundaries reviewed |
+| `src/mindtrace/api/main.py` | Inspected; implementation, callers and failure boundaries reviewed |
 | `src/mindtrace/api/middleware.py` | Inspected in continuation; loopback Host, origin and body limits reviewed |
-| `src/mindtrace/api/routes/__init__.py` | Pending independent review |
+| `src/mindtrace/api/routes/__init__.py` | Inspected; implementation, callers and failure boundaries reviewed |
 | `src/mindtrace/api/routes/datasets.py` | Inspected in continuation |
 | `src/mindtrace/api/routes/experiments.py` | Inspected; lifecycle, idempotency and replay handling reviewed |
 | `src/mindtrace/api/routes/models.py` | Inspected in continuation; discovery and runtime validation reviewed |
-| `src/mindtrace/api/routes/results.py` | Pending independent review |
-| `src/mindtrace/api/routes/system.py` | Pending independent review |
-| `src/mindtrace/api/schemas.py` | Pending independent review |
-| `src/mindtrace/cli/main.py` | Pending independent review |
-| `src/mindtrace/config/settings.py` | Pending independent review |
-| `src/mindtrace/dashboard/__init__.py` | Pending independent review |
-| `src/mindtrace/dashboard/app.py` | Pending independent review |
-| `src/mindtrace/domain/experiments.py` | Pending independent review |
-| `src/mindtrace/domain/models.py` | Pending independent review |
-| `src/mindtrace/experiments/__init__.py` | Pending independent review |
+| `src/mindtrace/api/routes/results.py` | Inspected; implementation, callers and failure boundaries reviewed |
+| `src/mindtrace/api/routes/system.py` | Inspected; implementation, callers and failure boundaries reviewed |
+| `src/mindtrace/api/schemas.py` | Inspected; implementation, callers and failure boundaries reviewed |
+| `src/mindtrace/cli/main.py` | Inspected; behavior, fixtures and failure paths reviewed |
+| `src/mindtrace/config/settings.py` | Inspected; implementation, callers and failure boundaries reviewed |
+| `src/mindtrace/dashboard/__init__.py` | Inspected; implementation, callers and failure boundaries reviewed |
+| `src/mindtrace/dashboard/app.py` | Inspected; implementation, callers and failure boundaries reviewed |
+| `src/mindtrace/domain/experiments.py` | Inspected; implementation, callers and failure boundaries reviewed |
+| `src/mindtrace/domain/models.py` | Inspected; implementation, callers and failure boundaries reviewed |
+| `src/mindtrace/experiments/__init__.py` | Inspected; implementation, callers and failure boundaries reviewed |
 | `src/mindtrace/experiments/datasets.py` | Inspected in continuation |
 | `src/mindtrace/experiments/evaluation.py` | Inspected; explicit-answer conflict fixed and evaluator versioned |
 | `src/mindtrace/experiments/mutations.py` | Inspected; wrapper mislabeled as paraphrase replaced with curated input and versioned |
 | `src/mindtrace/experiments/planner.py` | Inspected; workload precheck and fingerprint reuse added |
-| `src/mindtrace/experiments/reporting.py` | Pending independent review |
+| `src/mindtrace/experiments/reporting.py` | Inspected; implementation, callers and failure boundaries reviewed |
 | `src/mindtrace/experiments/service.py` | Inspected; incompatible historical idempotent plan reconstruction rejected |
 | `src/mindtrace/experiments/specification.py` | Inspected; curated paraphrase parameters added |
 | `src/mindtrace/experiments/statistics.py` | Inspected; case clustering and matching reviewed |
 | `src/mindtrace/experiments/worker.py` | Inspected; planned model fingerprint verification corrected |
 | `src/mindtrace/inference/discovery.py` | Inspected in continuation; symlink escape rejected with regression coverage; local file replacement race remains documented |
-| `src/mindtrace/inference/llama.py` | Pending independent review |
+| `src/mindtrace/inference/llama.py` | Inspected; implementation, callers and failure boundaries reviewed |
 | `src/mindtrace/persistence/database.py` | Inspected; migration enforcement and SQLite configuration reviewed |
 | `src/mindtrace/persistence/experiment_models.py` | Inspected; constraints, task ownership and provenance fields reviewed |
 | `src/mindtrace/persistence/experiment_repositories.py` | Inspected; lifecycle transitions now acquire a write lock and refresh state |
 | `src/mindtrace/persistence/repositories.py` | Inspected; registry and event persistence reviewed |
 | `src/mindtrace/persistence/task_queue.py` | Inspected in continuation; attempt-owner reuse defect fixed and tested |
-| `tests/integration/test_experiment_engine.py` | Pending independent review |
-| `tests/integration/test_local_model.py` | Pending independent review |
-| `tests/unit/test_api.py` | Partially inspected in continuation |
-| `tests/unit/test_config.py` | Pending independent review |
-| `tests/unit/test_dashboard.py` | Pending independent review |
-| `tests/unit/test_database.py` | Pending independent review |
+| `tests/integration/test_experiment_engine.py` | Inspected; behavior, fixtures and failure paths reviewed |
+| `tests/integration/test_local_model.py` | Inspected; behavior, fixtures and failure paths reviewed |
+| `tests/unit/test_api.py` | Inspected; API validation, lifecycle, concurrency and replay regressions reviewed |
+| `tests/unit/test_config.py` | Inspected; behavior, fixtures and failure paths reviewed |
+| `tests/unit/test_dashboard.py` | Inspected; implementation, callers and failure boundaries reviewed |
+| `tests/unit/test_database.py` | Inspected; behavior, fixtures and failure paths reviewed |
 | `tests/unit/test_datasets.py` | Inspected in continuation |
 | `tests/unit/test_discovery.py` | Inspected in continuation; symlink boundary regression added |
-| `tests/unit/test_evaluation.py` | Pending independent review |
-| `tests/unit/test_experiment_cli.py` | Pending independent review |
+| `tests/unit/test_evaluation.py` | Inspected; scientific assertions and edge cases reviewed |
+| `tests/unit/test_experiment_cli.py` | Inspected; behavior, fixtures and failure paths reviewed |
 | `tests/unit/test_experiment_persistence.py` | Inspected in continuation; owner reuse, pause and cancellation tests added |
-| `tests/unit/test_experiment_planner.py` | Pending independent review |
+| `tests/unit/test_experiment_planner.py` | Inspected; scientific assertions and edge cases reviewed |
 | `tests/unit/test_experiment_specification.py` | Inspected in continuation |
-| `tests/unit/test_experiment_statistics.py` | Pending independent review |
-| `tests/unit/test_experiment_worker.py` | Partially inspected in continuation; cancellation and migration regressions added |
-| `tests/unit/test_host_boundary.py` | Pending independent review |
-| `tests/unit/test_launcher.py` | Pending independent review |
-| `tests/unit/test_runtime.py` | Pending independent review |
-| `pyproject.toml` | Partially inspected in continuation; pytest advisory addressed |
+| `tests/unit/test_experiment_statistics.py` | Inspected; scientific assertions and edge cases reviewed |
+| `tests/unit/test_experiment_worker.py` | Inspected; retries, interruption, fencing, provenance and cancellation tests reviewed |
+| `tests/unit/test_host_boundary.py` | Inspected; behavior, fixtures and failure paths reviewed |
+| `tests/unit/test_launcher.py` | Inspected; behavior, fixtures and failure paths reviewed |
+| `tests/unit/test_runtime.py` | Inspected; behavior, fixtures and failure paths reviewed |
+| `pyproject.toml` | Inspected; dependency groups, package data, tooling and CI compared |
 | `uv.lock` | Audited with pip-audit for Python production, development and CUDA packages |
-| `alembic.ini` | Pending independent review |
+| `alembic.ini` | Inspected; schema chain, upgrade and downgrade paths reviewed |
 
 - High-severity fencing defect: low-level queue callers could reuse the same owner identifier after a lease expired, allowing stale operations to appear current. New attempts persist owner IDs and reject reuse for the same task; workers generate a fresh owner for each claim. Pre-migration owners with no reliable evidence remain unknown.
 
@@ -143,5 +143,15 @@ Status records direct inspection during the continuation, not coverage or certif
 - High concurrency finding fixed: lifecycle transitions could use stale session state after a worker claim or another transition. Pause, resume and cancel now acquire the SQLite write lock before refreshing the current state; deterministic stale-read interleavings verify pause versus claim and repeated cancellation.
 - Worker execution now verifies persisted dataset content and model identities against the planned fingerprints. Duplicate generation settings are rejected at specification validation rather than failing during persistence.
 - Statistics now require one observation for every planned task, including incomplete tasks, so missing observations cannot inflate group coverage. External runtime servers without build information are no longer attributed the version of an unrelated local binary.
-- The most recent file inventory records 25 fully inspected entries, 3 partially inspected entries and 45 pending entries out of 73. These counts are audit progress, not a certification of correctness.
+- The preceding continuation recorded 25 fully inspected entries, 3 partially inspected entries and 45 pending entries out of 73; see the inventory for current progress. These counts are audit progress, not a certification of correctness.
 - Final portable verification after these changes: 181 passed, 3 opt-in real-model tests skipped, 81% overall coverage; Ruff formatting and lint, strict Mypy, fresh migration and schema drift checks passed. A separate real Qwen CPU experiment passed. The rebuilt distribution installed in an isolated environment, launched its CLI, loaded 48 bundled seed cases and enforced the incomplete-observation guard.
+
+- Migration audit group: inspected the complete Alembic environment, template and remaining revision chain against persisted schema. Fresh upgrades and schema drift checks passed previously; downgrade of unknown device telemetry is intentionally rejected.
+
+- API and dashboard review: paused experiments now expose cancellation in the dashboard. Unexpected export failures remove temporary files, and statistics no longer misreport internal analysis errors as missing experiments. Dashboard tests cover state controls with a fake API; real-browser verification is recorded separately.
+
+- CLI and runtime review: successful direct inference now records its request-linked runtime configuration and identifies compatibility without claiming CPU or GPU execution from requested settings. Historical compatibility labels and configuration records were not rewritten.
+
+- The inventory now records 73 of 73 entries inspected. This records direct file review, not a guarantee of absence of defects; dashboard acceptance and release-asset work remain open.
+- On an isolated database and ports, manual dashboard interaction verified discovery, a one-case plan and submission, queued progress, pause, resume, cancellation, results display, statistics, JSON export preparation and replay submission. An earlier isolated real-model dashboard session verified inference and replay execution, and dataset validation/import including invalid input. Automated AppTest coverage exercises discovery, planning, submission, replay, lifecycle controls and export errors with a fake API. The inherited cropped screenshots remain untracked; no replacement release screenshots have been accepted.
+- Latest portable verification: 182 passed, 3 opt-in model tests skipped, 82% coverage; Ruff, Mypy, fresh migration, schema drift check and source/wheel builds passed. Dashboard coverage remains unreported because its tests execute in a separate Streamlit environment.
