@@ -1,14 +1,5 @@
 import { useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import {
-  ArrowRight,
-  Download,
-  Pause,
-  Play,
-  RefreshCw,
-  RotateCcw,
-  Square,
-} from "lucide-react";
 import { download, post, request } from "../api";
 import type {
   Analysis,
@@ -139,11 +130,11 @@ export function Results({
         </div>
         <Status state={run.state} />
         <button
-          className="icon-button"
+          className="button secondary small"
           aria-label="Refresh experiment"
           onClick={() => void refresh()}
         >
-          <RefreshCw size={17} />
+          Refresh
         </button>
       </div>
       {run.parallel_limit != null && (
@@ -184,7 +175,6 @@ export function Results({
               disabled={lifecycle.isPending}
               onClick={() => lifecycle.mutate("pause")}
             >
-              <Pause size={14} />
               Pause run
             </button>
           )}
@@ -194,7 +184,6 @@ export function Results({
               disabled={lifecycle.isPending}
               onClick={() => lifecycle.mutate("resume")}
             >
-              <Play size={14} />
               Resume run
             </button>
           )}
@@ -204,7 +193,6 @@ export function Results({
               disabled={lifecycle.isPending}
               onClick={() => setConfirmCancel(true)}
             >
-              <Square size={13} />
               Cancel run
             </button>
           )}
@@ -508,7 +496,6 @@ export function Results({
               disabled={exporting.isPending}
               onClick={() => exporting.mutate(format)}
             >
-              <Download size={15} />
               {exporting.isPending && exporting.variables === format
                 ? "Preparing…"
                 : `Download ${format.toUpperCase()}`}
@@ -527,7 +514,6 @@ export function Results({
             }
             onClick={() => replay.mutate()}
           >
-            <RotateCcw size={15} />
             {replay.isPending ? "Checking…" : "Replay experiment"}
           </button>
         </div>
@@ -541,7 +527,7 @@ export function Results({
               className="text-button"
               onClick={() => chooseRun(replay.data.experiment_id)}
             >
-              Show the new run <ArrowRight size={14} />
+              Show the new run
             </button>
           </p>
         )}

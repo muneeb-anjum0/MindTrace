@@ -307,7 +307,10 @@ export function QuestionStep({
         questions && (
           <div className="question-options">
             {visible.map((c) => (
-              <div className="question-option" key={c.case_id}>
+              <div
+                className={`question-option ${draft.case_ids.includes(c.case_id) ? "selected" : ""}`}
+                key={c.case_id}
+              >
                 <label>
                   <input
                     type="checkbox"
@@ -326,7 +329,7 @@ export function QuestionStep({
                   </span>
                 </label>
                 <details>
-                  <summary>Answer details</summary>
+                  <summary>Details</summary>
                   <p>
                     {c.expected_answer ??
                       (c.accepted_answers.length

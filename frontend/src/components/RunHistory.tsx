@@ -109,13 +109,20 @@ export function RunHistory({
                   aria-label={`Open ${run.name} from ${date(run.created_at)}`}
                   onClick={() => chooseRun(run.experiment_id)}
                 >
-                  <strong title={run.name}>{run.name}</strong>
-                  <small>
-                    {date(run.created_at)} ·{" "}
-                    {Math.round(run.progress * run.planned_tasks)}/
-                    {run.planned_tasks} tasks
-                  </small>
+                  <span className="run-card-title">
+                    <strong title={run.name}>{run.name}</strong>
+                    <small>
+                      {date(run.created_at)} ·{" "}
+                      {Math.round(run.progress * run.planned_tasks)}/
+                      {run.planned_tasks} tasks
+                    </small>
+                  </span>
                   <Status state={run.state} />
+                  {!trash && (
+                    <span className="run-card-view">
+                      {selected === run.experiment_id ? "Selected" : "Open"}
+                    </span>
+                  )}
                 </button>
                 <div className="run-card-actions">
                   {trash ? (

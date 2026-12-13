@@ -1,11 +1,4 @@
 import type { ReactNode } from "react";
-import {
-  AlertCircle,
-  ArrowRight,
-  LoaderCircle,
-  Search,
-  Inbox,
-} from "lucide-react";
 import { ApiError } from "../api";
 export const human = (s: string) =>
   s.replaceAll("_", " ").replace(/^./, (c) => c.toUpperCase());
@@ -23,12 +16,7 @@ export const date = (s: string | null) =>
 export const terminal = (s: string) =>
   ["completed", "completed_with_errors", "cancelled", "failed"].includes(s);
 export function Status({ state }: { state: string }) {
-  return (
-    <span className={`status status-${state}`}>
-      <span aria-hidden="true" />
-      {human(state)}
-    </span>
-  );
+  return <span className={`status status-${state}`}>{human(state)}</span>;
 }
 export function SectionHeading({
   number,
@@ -64,7 +52,6 @@ export function ErrorNotice({
   if (!error) return null;
   return (
     <div role="alert" className="notice error">
-      <AlertCircle size={19} />
       <div>
         <strong>
           {error instanceof Error ? error.message : "Something went wrong."}
@@ -80,7 +67,7 @@ export function ErrorNotice({
         )}
         {retry && (
           <button type="button" className="text-button" onClick={retry}>
-            Try again <ArrowRight size={14} />
+            Try again
           </button>
         )}
       </div>
@@ -90,7 +77,6 @@ export function ErrorNotice({
 export function Loading({ label = "Loading…" }: { label?: string }) {
   return (
     <div className="loading" role="status">
-      <LoaderCircle className="spin" size={20} />
       {label}
     </div>
   );
@@ -106,9 +92,6 @@ export function Empty({
 }) {
   return (
     <div className="empty">
-      <span className="empty-icon">
-        <Inbox size={23} />
-      </span>
       <h3>{title}</h3>
       <p>{children}</p>
       {action}
@@ -128,7 +111,6 @@ export function SearchField({
 }) {
   return (
     <label className="search">
-      <Search size={17} />
       <input
         aria-label={label}
         type="search"
