@@ -10,6 +10,7 @@ class Settings(BaseSettings):
 
     database_url: str = "sqlite:///./data/mindtrace.db"
     model_dirs: list[Path] = Field(default_factory=list)
+    worker_max_concurrency: int = Field(default=5, ge=1, le=5)
     llama_server_url: str = "http://127.0.0.1:8080"
     llama_server_binary: Path | None = None
     llama_server_port: int = 8080

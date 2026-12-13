@@ -477,3 +477,22 @@ def test_external_runtime_without_build_info_is_not_attributed_to_local_binary(
 
     monkeypatch.setattr(llama_module.subprocess, "run", unexpected)
     assert adapter.runtime_version() is None
+
+
+@pytest.mark.parametrize(
+    "props,expected",
+    [
+        ({"total_slots": 3, "default_generation_settings": {"n_ctx": 2048}}, 3),
+        ({"total_slots": 8, "default_generation_settings": {"n_ctx": 4096}}, 5),
+        ({"total_slots": 5, "default_generation_settings": {"n_ctx": 512}}, 1),
+        ({"total_slots": 5}, 1),
+        ({"total_slots": True, "default_generation_settings": {"n_ctx": 4096}}, 1),
+    ],
+)
+def test_external_parallel_capacity_requires_verified_slots_and_context(
+    monkeypatch, props, expected
+):
+    adapter = LlamaCppAdapter("http://127.0.0.1:8080", context_size=2048, parallel_slots=5)
+    monkeypatch.setattr(adapter, "_get_props", lambda: props)
+    assert adapter.parallel_capacity() == expected
+    assert adapter.process is None

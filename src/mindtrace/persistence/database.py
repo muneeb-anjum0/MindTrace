@@ -65,6 +65,8 @@ class RuntimeConfiguration(Base):
     runtime_version = Column(String)
     gpu_layers = Column(Integer, nullable=False)
     context_size = Column(Integer, nullable=False)
+    parallel_slots = Column(Integer, nullable=True)
+    server_context_size = Column(Integer, nullable=True)
     created_at = Column(DateTime(timezone=True), nullable=False)
 
 

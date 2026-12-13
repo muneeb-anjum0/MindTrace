@@ -5,7 +5,9 @@ import threading
 import time
 import uuid
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Protocol, cast
 
@@ -15,6 +17,7 @@ from sqlalchemy.orm import Session
 from mindtrace.config.settings import Settings
 from mindtrace.experiments.datasets import DatasetCase, DatasetSnapshot
 from mindtrace.experiments.evaluation import EVALUATOR_VERSION, EvaluationResult, EvaluatorRegistry
+from mindtrace.experiments.scheduling import CapacityDecision, system_capacity
 from mindtrace.experiments.specification import ExperimentSpecification
 from mindtrace.inference.discovery import fingerprint
 from mindtrace.inference.llama import (
@@ -30,6 +33,7 @@ from mindtrace.persistence.database import (
 from mindtrace.persistence.experiment_models import (
     DatasetVersion,
     ExecutionTaskRecord,
+    ExperimentEventRecord,
     ExperimentRecord,
     PromptVariantRecord,
 )
@@ -94,14 +98,21 @@ class ExperimentWorker:
         worker_id: str | None = None,
         fingerprint_cache_dir: Path = Path("data/cache"),
         lease_seconds: float = 60.0,
+        capacity_provider: Callable[[Path, int], CapacityDecision] | None = None,
     ) -> None:
         self.database = database
         self.settings = settings
+        self._custom_provider = provider_factory is not None
+        self.capacity_provider = capacity_provider
         self.provider_factory = provider_factory or self._llama_provider
         self.evaluator = evaluator or EvaluatorRegistry()
         self._worker_label = str(worker_id or os.getpid())
         self.worker_id = f"{self._worker_label}-{uuid.uuid4().hex}"
         self._run_lock = threading.Lock()
+        self._provider_lock = threading.Lock()
+        self._parallel_slots = 1
+        self._provider_slots: int | None = None
+        self._execution_slots = 1
         self.fingerprint_cache_dir = fingerprint_cache_dir
         self.lease_seconds = lease_seconds
         self._provider: InferenceProvider | None = None
@@ -120,16 +131,81 @@ class ExperimentWorker:
         processed = 0
         try:
             while max_tasks is None or processed < max_tasks:
-                self.worker_id = f"{self._worker_label}-{uuid.uuid4().hex}"
+                next_owner = f"{self._worker_label}-{uuid.uuid4().hex}"
                 with self.database.session() as session:
-                    task_id = TaskQueue(session).claim_next(
+                    TaskQueue(session).rotate_idle_owner(self.worker_id, next_owner)
+                self.worker_id = next_owner
+                with self.database.session() as session:
+                    task_id = TaskQueue(session, keep_worker_lease=True).claim_next(
                         self.worker_id,
                         lease_seconds=self.lease_seconds,
                         experiment_id=experiment_id,
                     )
                 if task_id is not None:
-                    self._execute(task_id)
-                    processed += 1
+                    decision = self._capacity_for(task_id)
+                    limit = decision.slots
+                    if max_tasks is not None:
+                        limit = min(limit, max_tasks - processed)
+                    if limit == 1:
+                        self._parallel_slots = 1
+                        self._execution_slots = 1
+                        self._record_capacity(experiment_id, 1, decision)
+                        self._execute(task_id)
+                        processed += 1
+                        continue
+                    guard = _Heartbeat(self.database, self.worker_id, task_id, self.lease_seconds)
+                    task_ids = [task_id]
+                    try:
+                        context = self._load_context(task_id)
+                        self._parallel_slots = limit
+                        provider = self._provider_for(context)
+                        if isinstance(provider, LlamaCppAdapter):
+                            limit = min(limit, provider.parallel_capacity())
+                        self._execution_slots = limit
+                        task_ids = [task_id]
+                        self._record_capacity(experiment_id, limit, decision)
+                        for _ in range(limit - 1):
+                            with self.database.session() as session:
+                                next_id = TaskQueue(session, keep_worker_lease=True).claim_next(
+                                    self.worker_id,
+                                    lease_seconds=self.lease_seconds,
+                                    experiment_id=experiment_id,
+                                    max_active=limit,
+                                    model_id=context.task.model_id,
+                                )
+                            if next_id is None:
+                                break
+                            task_ids.append(next_id)
+                        guard.check()
+                    except WorkerLeaseLostError:
+                        raise
+                    except Exception as error:
+                        for claimed_id in task_ids:
+                            self._record_task_failure(
+                                claimed_id, error, None, context=None, record_runtime_error=False
+                            )
+                        if isinstance(error, InferenceError):
+                            processed += len(task_ids)
+                            continue
+                        raise
+                    finally:
+                        guard.stop()
+                    if len(task_ids) == 1:
+                        self._execute(task_id)
+                    else:
+                        with ThreadPoolExecutor(
+                            max_workers=limit, thread_name_prefix="mindtrace-task"
+                        ) as pool:
+                            futures = [pool.submit(self._execute, current) for current in task_ids]
+                            first_error: BaseException | None = None
+                            for future in futures:
+                                try:
+                                    future.result()
+                                except BaseException as error:
+                                    first_error = first_error or error
+                            if first_error is not None:
+                                raise first_error
+                    processed += len(task_ids)
                     continue
                 with self.database.session() as session:
                     repository = ExperimentRepository(session)
@@ -149,10 +225,56 @@ class ExperimentWorker:
                 time.sleep(min(max(delay, 0.05), 1.0))
         finally:
             try:
-                self._close_provider()
+                try:
+                    self._close_provider()
+                finally:
+                    with self.database.session() as session:
+                        TaskQueue(session).release_idle_owner(self.worker_id)
             finally:
                 self._run_lock.release()
         return processed
+
+    def _record_capacity(self, experiment_id: str, slots: int, decision: CapacityDecision) -> None:
+        with self.database.session() as session:
+            session.add(
+                ExperimentEventRecord(
+                    experiment_id=experiment_id,
+                    event_type="worker.capacity",
+                    payload={
+                        "slots": slots,
+                        "reason": decision.reason,
+                        "scheduler_version": "adaptive-slots-v1",
+                        "available_memory_bytes": decision.available_memory_bytes,
+                        "available_gpu_memory_bytes": decision.available_gpu_memory_bytes,
+                    },
+                    occurred_at=datetime.now(UTC),
+                )
+            )
+            session.commit()
+
+    def _capacity_for(self, task_id: str) -> CapacityDecision:
+        if self._custom_provider and self.capacity_provider is None:
+            return CapacityDecision(1, "Custom provider: serial fallback")
+        try:
+            context = self._load_context(task_id)
+            if self.capacity_provider is not None:
+                decision = self.capacity_provider(context.model_path, context.context_size)
+            else:
+                decision = system_capacity(
+                    context.model_path,
+                    context.context_size,
+                    self.settings.worker_max_concurrency,
+                    self.settings.gpu_layers != 0,
+                )
+            return CapacityDecision(
+                max(1, min(5, self.settings.worker_max_concurrency, decision.slots)),
+                decision.reason,
+                decision.available_memory_bytes,
+                decision.available_gpu_memory_bytes,
+            )
+        except Exception:
+            # Execute through the normal failure path so bad inputs are durably recorded.
+            return CapacityDecision(1, "Input validation requires serial failure handling")
 
     def _execute(self, task_id: str) -> None:
         heartbeat = _Heartbeat(
@@ -168,12 +290,14 @@ class ExperimentWorker:
             context = self._load_context(task_id)
             if context.experiment.cancellation_requested:
                 with self.database.session() as session:
-                    TaskQueue(session).mark_cancelled(self.worker_id, task_id)
+                    TaskQueue(session, keep_worker_lease=True).mark_cancelled(
+                        self.worker_id, task_id
+                    )
                 return
 
             if context.task.inference_response_id is not None:
                 with self.database.session() as session:
-                    queue = TaskQueue(session)
+                    queue = TaskQueue(session, keep_worker_lease=True)
                     response_id = queue.resume_evaluation(self.worker_id, task_id)
                     response = session.get(InferenceResponse, response_id)
                     if response is None:
@@ -183,14 +307,14 @@ class ExperimentWorker:
                     response_content = cast(str, response.content)
             else:
                 with self.database.session() as session:
-                    TaskQueue(session).mark_running(self.worker_id, task_id)
+                    TaskQueue(session, keep_worker_lease=True).mark_running(self.worker_id, task_id)
                 request_id = str(uuid.uuid4())
                 generation_config = {
                     **context.generation_config,
                     "seed": context.task.seed,
                 }
                 with self.database.session() as session:
-                    TaskQueue(session).persist_request(
+                    TaskQueue(session, keep_worker_lease=True).persist_request(
                         self.worker_id,
                         task_id,
                         request_id=request_id,
@@ -215,7 +339,7 @@ class ExperimentWorker:
                     provider.resolve_binary() if isinstance(provider, LlamaCppAdapter) else None
                 )
                 with self.database.session() as session:
-                    TaskQueue(session).persist_inference(
+                    TaskQueue(session, keep_worker_lease=True).persist_inference(
                         self.worker_id,
                         task_id,
                         result,
@@ -225,6 +349,13 @@ class ExperimentWorker:
                         binary_path=str(binary) if binary is not None else None,
                         gpu_layers=self.settings.gpu_layers,
                         context_size=context.context_size,
+                        parallel_slots=self._execution_slots,
+                        server_context_size=(
+                            context.context_size * self._parallel_slots
+                            if isinstance(provider, LlamaCppAdapter)
+                            and provider.process is not None
+                            else None
+                        ),
                     )
                 response_content = result.content
 
@@ -233,12 +364,12 @@ class ExperimentWorker:
                 EVALUATOR_VERSION if type(self.evaluator) is EvaluatorRegistry else None
             )
             with self.database.session() as session:
-                TaskQueue(session).record_evaluation_methodology(
+                TaskQueue(session, keep_worker_lease=True).record_evaluation_methodology(
                     self.worker_id, task_id, evaluator_version
                 )
             evaluated = self.evaluator.evaluate(context.case, response_content)
             with self.database.session() as session:
-                TaskQueue(session).complete(
+                TaskQueue(session, keep_worker_lease=True).complete(
                     self.worker_id,
                     task_id,
                     evaluator=evaluated.evaluator,
@@ -281,7 +412,7 @@ class ExperimentWorker:
         record_runtime_error: bool,
     ) -> None:
         with self.database.session() as session:
-            queue = TaskQueue(session)
+            queue = TaskQueue(session, keep_worker_lease=True)
             if request_id is not None and record_runtime_error:
                 provider = self._provider
                 runtime_version = provider.runtime_version() if provider is not None else None
@@ -299,6 +430,14 @@ class ExperimentWorker:
                     gpu_layers=self.settings.gpu_layers,
                     context_size=(
                         context.context_size if context is not None else self.settings.context_size
+                    ),
+                    parallel_slots=self._execution_slots,
+                    server_context_size=(
+                        context.context_size * self._parallel_slots
+                        if context is not None
+                        and isinstance(provider, LlamaCppAdapter)
+                        and provider.process is not None
+                        else None
                     ),
                 )
             initial_backoff, max_backoff = self._retry_policy(task_id)
@@ -360,8 +499,13 @@ class ExperimentWorker:
             )
 
     def _provider_for(self, context: TaskContext) -> InferenceProvider:
+        with self._provider_lock:
+            return self._provider_for_locked(context)
+
+    def _provider_for_locked(self, context: TaskContext) -> InferenceProvider:
         if (
-            self._provider_model_id == context.task.model_id
+            self._provider_slots == self._parallel_slots
+            and self._provider_model_id == context.task.model_id
             and self._provider_model_fingerprint == context.model_fingerprint
             and self._provider is not None
         ):
@@ -385,6 +529,7 @@ class ExperimentWorker:
             provider.stop()
             raise
         self._provider = provider
+        self._provider_slots = self._parallel_slots
         self._provider_model_id = context.task.model_id
         self._provider_model_fingerprint = context.model_fingerprint
         return provider
@@ -402,12 +547,14 @@ class ExperimentWorker:
             self.settings.gpu_layers,
             context_size,
             request_timeout_seconds,
+            parallel_slots=self._parallel_slots,
         )
 
     def _close_provider(self) -> None:
         if self._provider is not None:
             self._provider.stop()
         self._provider = None
+        self._provider_slots = None
         self._provider_model_id = None
         self._provider_model_fingerprint = None
 

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import time
 from datetime import datetime
 from pathlib import Path
 from typing import Annotated, cast
@@ -10,11 +11,17 @@ from sqlalchemy import func, select
 
 from mindtrace.api.dependencies import get_database
 from mindtrace.api.errors import APIError
-from mindtrace.api.schemas import ModelResponse, ModelValidationResponse, Page
+from mindtrace.api.schemas import (
+    ModelDiscoveryRequest,
+    ModelResponse,
+    ModelValidationResponse,
+    Page,
+)
 from mindtrace.config.settings import Settings, get_settings
 from mindtrace.inference.discovery import discover_models
 from mindtrace.inference.llama import InferenceError, LlamaCppAdapter
 from mindtrace.persistence.database import Database, ModelRecord
+from mindtrace.persistence.experiment_models import WorkerLeaseRecord
 from mindtrace.persistence.repositories import ModelRepository
 
 router = APIRouter()
@@ -63,8 +70,21 @@ def discover(
     settings: Annotated[Settings, Depends(get_settings)],
     offset: Annotated[int, Query(ge=0)] = 0,
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
+    request: ModelDiscoveryRequest | None = None,
 ) -> Page[ModelResponse]:
-    discovered = discover_models(settings.model_dirs, Path("data/cache"))
+    roots = settings.model_dirs
+    if request is not None:
+        roots = []
+        for value in request.directories:
+            if len(value) > 4096:
+                raise APIError(422, "invalid_model_folder", "The folder path is too long.")
+            path = Path(value).expanduser()
+            if not path.is_absolute() or not path.is_dir():
+                raise APIError(
+                    422, "invalid_model_folder", "Choose an existing absolute folder path."
+                )
+            roots.append(path.resolve())
+    discovered = discover_models(roots, Path("data/cache"))
     with database.session() as session:
         repository = ModelRepository(session)
         for model in discovered:
@@ -82,6 +102,11 @@ def discover(
         )
         items = [_model_response(record) for record in records]
     return Page(items=items, total=int(total), offset=offset, limit=limit)
+
+
+@router.get("/directories")
+def model_directories(settings: Annotated[Settings, Depends(get_settings)]) -> dict[str, list[str]]:
+    return {"directories": [str(path.expanduser().resolve()) for path in settings.model_dirs]}
 
 
 @router.get("/{model_id}", response_model=ModelResponse)
@@ -105,6 +130,9 @@ def validate_model(
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> ModelValidationResponse:
     with database.session() as session:
+        lease = session.get(WorkerLeaseRecord, 1)
+        if lease and lease.owner_id and lease.expires_at and lease.expires_at > time.time():
+            raise APIError(409, "runtime_busy", "Wait for the worker before checking a model.")
         record = ModelRepository(session).get(model_id)
         if record is None or cast(bool, record.is_multimodal_projector):
             raise APIError(404, "model_not_found", "The requested model is not registered.")

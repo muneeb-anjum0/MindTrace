@@ -48,6 +48,9 @@ export interface Experiment {
   created_at: string;
   started_at: string | null;
   completed_at: string | null;
+  deleted_at?: string | null;
+  parallel_limit?: number | null;
+  scheduling_reason?: string | null;
 }
 export interface Task {
   task_id: string;

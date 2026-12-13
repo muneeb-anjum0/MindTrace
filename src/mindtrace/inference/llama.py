@@ -43,6 +43,7 @@ class LlamaCppAdapter:
         gpu_layers: int = -1,
         context_size: int = 4096,
         timeout_seconds: float = 120.0,
+        parallel_slots: int = 1,
     ) -> None:
         self.server_url = server_url.rstrip("/")
         self.binary = binary
@@ -50,6 +51,9 @@ class LlamaCppAdapter:
         self.gpu_layers = gpu_layers
         self.context_size = context_size
         self.timeout_seconds = timeout_seconds
+        if not 1 <= parallel_slots <= 5:
+            raise ValueError("parallel_slots must be between one and five")
+        self.parallel_slots = parallel_slots
         self.process: subprocess.Popen[bytes] | None = None
         self._owned_model_path: Path | None = None
         self._log_tail = bytearray()
@@ -176,7 +180,9 @@ class LlamaCppAdapter:
             "--port",
             str(self.port),
             "--ctx-size",
-            str(self.context_size),
+            str(self.context_size * self.parallel_slots),
+            "--parallel",
+            str(self.parallel_slots),
             "--n-gpu-layers",
             str(self.gpu_layers),
         ]
@@ -216,6 +222,20 @@ class LlamaCppAdapter:
             raise InferenceError(
                 f"started server model verification failed: {exc}.{detail}"
             ) from exc
+
+    def parallel_capacity(self) -> int:
+        if self.process is not None and self.process.poll() is None:
+            return self.parallel_slots
+        try:
+            props = self._get_props()
+            slots = props.get("total_slots")
+            settings = props.get("default_generation_settings")
+            context = settings.get("n_ctx") if isinstance(settings, dict) else None
+            if type(slots) is int and type(context) is int and context >= self.context_size:
+                return max(1, min(self.parallel_slots, slots))
+        except InferenceError:
+            pass
+        return 1
 
     def stop(self) -> None:
         process = self.process

@@ -780,3 +780,59 @@ def test_previous_methodology_cannot_be_resumed_or_replayed(
     )
     assert replay.status_code == 409
     assert replay.json()["error"]["code"] == "replay_methodology_incompatible"
+
+
+def test_run_trash_preserves_identity_and_requires_terminal_state(api_client):
+    client, database, _ = api_client
+    headers = {"Idempotency-Key": "trash-lifecycle"}
+    created = client.post(
+        "/api/v1/experiments", json={"specification": _specification()}, headers=headers
+    )
+    assert created.status_code == 201
+    identifier = created.json()["experiment_id"]
+    endpoint = f"/api/v1/experiments/{identifier}"
+    assert client.delete(endpoint).status_code == 409
+    assert client.post(f"{endpoint}/cancel").json()["state"] == "cancelled"
+    before = client.get(f"{endpoint}/results").json()
+    removed = client.delete(endpoint)
+    assert removed.status_code == 200
+    assert removed.json()["deleted_at"] is not None
+    assert client.delete(endpoint).json()["deleted_at"] == removed.json()["deleted_at"]
+    assert client.get("/api/v1/experiments").json()["total"] == 0
+    assert (
+        client.get("/api/v1/experiments?deleted=true").json()["items"][0]["experiment_id"]
+        == identifier
+    )
+    assert client.get(f"{endpoint}/results").json() == before
+    assert (
+        client.post(
+            "/api/v1/experiments", json={"specification": _specification()}, headers=headers
+        ).json()["experiment_id"]
+        == identifier
+    )
+    assert client.post(f"{endpoint}/restore").json()["deleted_at"] is None
+    assert client.get("/api/v1/experiments").json()["total"] == 1
+    assert client.get("/api/v1/experiments?deleted=true").json()["total"] == 0
+
+
+def test_model_folder_scan_and_invalid_paths(api_client, monkeypatch):
+    client, _, model_path = api_client
+    roots = []
+
+    def discover(directories, cache):
+        roots.extend(directories)
+        return []
+
+    monkeypatch.setattr("mindtrace.api.routes.models.discover_models", discover)
+    original = client.get("/api/v1/models/directories").json()
+    response = client.post(
+        "/api/v1/models/discover", json={"directories": [str(model_path.parent)]}
+    )
+    assert response.status_code == 200
+    assert roots == [model_path.parent.resolve()]
+    assert client.get("/api/v1/models/directories").json() == original
+    for invalid in ["relative/folder", str(model_path), str(model_path.parent / "missing")]:
+        assert (
+            client.post("/api/v1/models/discover", json={"directories": [invalid]}).status_code
+            == 422
+        )

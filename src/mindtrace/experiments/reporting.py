@@ -39,7 +39,7 @@ from mindtrace.persistence.experiment_models import (
     PromptVariantRecord,
 )
 
-MANIFEST_SCHEMA_VERSION = 3
+MANIFEST_SCHEMA_VERSION = 4
 
 
 def analysis_report(database: Database, experiment_id: str) -> AnalysisReport:
@@ -254,6 +254,8 @@ def create_manifest(database: Database, experiment_id: str) -> dict[str, Any]:
                 "runtime_version": cast(str | None, config.runtime_version),
                 "gpu_layers": cast(int, config.gpu_layers),
                 "context_size": cast(int, config.context_size),
+                "parallel_slots": cast(int | None, config.parallel_slots),
+                "server_context_size": cast(int | None, config.server_context_size),
                 "binary": (
                     Path(cast(str, config.binary_path)).name
                     if config.binary_path is not None
