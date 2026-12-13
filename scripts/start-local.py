@@ -110,7 +110,6 @@ def main() -> int:
     api_url = f"http://{url_host}:{settings.port}"
     health_url = os.environ.get("MINDTRACE_API_HEALTH_URL", f"{api_url}/health/live")
     child_env = os.environ.copy()
-    child_env.setdefault("MINDTRACE_API_URL", api_url)
     commands = [
         ("API", [uv, "run", "mindtrace", "serve"]),
         ("worker", [uv, "run", "mindtrace", "worker", "start"]),

@@ -196,23 +196,23 @@ def test_infer_records_request_configuration_without_claiming_device_use(
         assert session.scalar(select(RuntimeConfiguration)).request_id == "request-1"
 
 
-def test_dashboard_disables_interactive_prompt_and_usage_telemetry(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    import mindtrace.cli.main as cli
+def test_dashboard_starts_same_origin_react_server(monkeypatch: pytest.MonkeyPatch) -> None:
+    import uvicorn
 
-    calls: list[list[str]] = []
-    monkeypatch.setattr(cli.subprocess, "run", lambda command, **_kwargs: calls.append(command))
+    from mindtrace.config.settings import get_settings
 
+    calls: list[dict[str, object]] = []
+    monkeypatch.setattr(uvicorn, "run", lambda app, **kwargs: calls.append({"app": app, **kwargs}))
     result = CliRunner().invoke(app, ["dashboard"])
-
     assert result.exit_code == 0, result.output
-    assert calls
-    assert "--server.headless" in calls[0]
-    assert "--browser.gatherUsageStats" in calls[0]
-    assert calls[0][calls[0].index("--browser.gatherUsageStats") + 1] == "false"
-    assert calls[0][calls[0].index("--theme.base") + 1] == "light"
-    assert calls[0][calls[0].index("--theme.textColor") + 1] == "#171717"
+    assert calls == [
+        {
+            "app": "mindtrace.api.main:app",
+            "host": get_settings().host,
+            "port": get_settings().dashboard_port,
+            "log_level": "info",
+        }
+    ]
 
 
 def test_worker_start_drains_ready_experiment_and_stops_cleanly(monkeypatch) -> None:

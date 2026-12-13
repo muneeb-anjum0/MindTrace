@@ -3,7 +3,6 @@ from __future__ import annotations
 import json
 import platform
 import subprocess
-import sys
 import time
 from datetime import UTC, datetime
 from importlib.resources import files
@@ -859,27 +858,13 @@ def serve() -> None:
 
 @app.command("dashboard")
 def dashboard() -> None:
-    """Start the Streamlit dashboard on the configured local interface."""
-    from mindtrace.dashboard.presentation import THEME
+    """Start the React dashboard and same-origin API on the local interface."""
+    import uvicorn
 
     settings = get_settings()
-    dashboard_path = Path(str(files("mindtrace").joinpath("dashboard", "app.py")))
-    subprocess.run(
-        [
-            sys.executable,
-            "-m",
-            "streamlit",
-            "run",
-            str(dashboard_path),
-            "--server.address",
-            settings.host,
-            "--server.port",
-            str(settings.dashboard_port),
-            "--server.headless",
-            "true",
-            "--browser.gatherUsageStats",
-            "false",
-            *[value for key, setting in THEME.items() for value in (f"--theme.{key}", setting)],
-        ],
-        check=True,
+    uvicorn.run(
+        "mindtrace.api.main:app",
+        host=settings.host,
+        port=settings.dashboard_port,
+        log_level="info",
     )
