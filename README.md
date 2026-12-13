@@ -16,6 +16,21 @@ The engineering problem is to compare model behavior without losing track of whi
 
 See [API and dashboard](docs/api-and-dashboard.md) for the available controls and endpoints. The dashboard is an API client, not a database client.
 
+## Dashboard
+
+![MindTrace dashboard showing system status, registered models, dataset and experiment builder](docs/screenshots/dashboard-overview.png)
+
+The overview shows a historical local registry and the bundled dataset. The
+historical `verified-gpu` label shown here was inferred from requested settings;
+it is not evidence of device offload. Current direct inference records generic
+model compatibility instead.
+
+![Experiment builder with selected models, cases and generation settings](docs/screenshots/experiment-builder.png)
+
+The builder prepares a controlled experiment. [More screenshots](docs/dashboard-screenshots.md)
+show a completed historical run, response inspection, statistics and exports.
+These screenshots illustrate the interface; their small samples are not a model ranking.
+
 ## Architecture and execution
 
 ```mermaid
@@ -36,6 +51,11 @@ flowchart LR
 ```
 
 An experiment snapshots its dataset, selected model fingerprints, settings, prompts and seed schedule before work starts. The worker claims tasks transactionally under a singleton lease and verifies model and dataset identity before inference. It stores an inference response before evaluating it, so an evaluation retry can reuse that response. Expired leases and stale owners are fenced; interrupted inference may run again, so execution is not exactly once. See [worker lifecycle](docs/worker-lifecycle.md) and [architecture](docs/architecture.md).
+
+The modular monolith uses Python, FastAPI, Streamlit, SQLAlchemy, Alembic,
+SQLite, NumPy and SciPy, with llama.cpp as a separately installed inference
+runtime. SQLite keeps the single-user deployment self-contained; the API and
+durable worker keep long-running inference outside request handlers.
 
 ## Evaluation and reproducibility
 
