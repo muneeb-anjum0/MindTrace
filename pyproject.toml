@@ -1,6 +1,8 @@
 [project]
 name = "mindtrace"
 version = "0.1.0"
+license = "GPL-3.0-only"
+license-files = ["LICENSE"]
 description = "Local-first reproducible LLM behavioral experimentation"
 requires-python = ">=3.12,<3.13"
 dependencies = [

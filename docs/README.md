@@ -318,13 +318,12 @@ Inference is sequential, the worker runs in the foreground, and service supervis
 | [Release readiness](release-readiness.md) | Current checks and historical audit record |
 | [Draft 0.1.0 release notes](release-notes-0.1.0.md) | Prepared scope and publication status |
 | [Phase 1](phases/phase-01.md), [Phase 2](phases/phase-02.md), [Phase 3](phases/phase-03.md) | Historical implementation and verification milestones |
-| [Engineering guidelines](../AGENTS.md) | Repository workflow and implementation rules |
 | [Changelog](../CHANGELOG.md) | Recorded changes |
 
 ## Development history
 
 Phase 1 established local GGUF discovery, runtime integration, persistence and the CLI. Phase 2 added versioned experiments, deterministic planning, durable execution, evaluation and statistics. Phase 3 exposed the workflow through the API and dashboard. Later acceptance work strengthened provenance, fencing, validation and reporting, then replaced the original dashboard with the eight-workspace light research desk. Phase reports retain their original measurements and are historical records, not the current release checklist.
 
-## License and contributions
+## License
 
-There is no `LICENSE` file or declared package license, so the public repository does not currently include an open-source license grant. There is no separate `CONTRIBUTING.md`. Follow [AGENTS.md](../AGENTS.md) for the main-only workflow, commit format and checks.
+MindTrace is licensed under [GNU GPL v3.0](../LICENSE) (GPL-3.0-only).

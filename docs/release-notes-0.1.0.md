@@ -24,6 +24,6 @@ strict Mypy, builds, isolated theme packaging and
 passed. A real-browser check inspected all eight pages with synthetic local
 fixtures. Those fixture responses are not model benchmark results.
 
-The README and detailed guides describe the current interface. Saving fresh
-light-theme screenshots into the repository is still outstanding, and the
-repository currently has no declared license. These notes do not change the publication status.
+The README and detailed guides describe the current interface. Light-theme
+screenshots still need to be added to the repository. MindTrace is licensed
+under [GNU GPL v3.0](../LICENSE) (GPL-3.0-only). The publication status is unchanged.

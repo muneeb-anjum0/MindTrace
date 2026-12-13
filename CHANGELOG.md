@@ -87,3 +87,8 @@
 - Add lifecycle, recovery, analysis, replay and verification diagrams to the relevant guides.
 - Mark old dashboard captures and phase reports as historical, remove old dark captures from the README's main presentation, and record the blocked export of current light-theme screenshots.
 - Clarify that the repository currently has no declared license or separate contribution policy.
+
+## Unreleased: license
+
+- Add the GNU GPL v3.0 license (GPL-3.0-only) and package license metadata.
+- Stop tracking the local agent instructions and remove their documentation links.
