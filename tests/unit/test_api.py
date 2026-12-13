@@ -284,6 +284,14 @@ def test_replay_rejects_modified_model_inputs(
     assert unchanged_replay.json()["created"] is True
     assert unchanged_replay.json()["experiment_id"] != experiment_id
 
+    retried_replay = client.post(
+        f"/api/v1/experiments/{experiment_id}/replay",
+        headers={"Idempotency-Key": "replay-new"},
+    )
+    assert retried_replay.status_code == 200
+    assert retried_replay.json()["experiment_id"] == unchanged_replay.json()["experiment_id"]
+    assert retried_replay.json()["created"] is False
+
     model_path.write_bytes(b"model changed after experiment planning")
     changed_replay = client.post(
         f"/api/v1/experiments/{experiment_id}/replay",
