@@ -73,4 +73,6 @@ Dropdowns, multiselects, disabled lifecycle controls, tables, charts, code/JSON,
 expanders, validation errors and export controls were inspected. This is a
 focused acceptance check, not a formal accessibility certification. Streamlit
 still supplies native widget spacing, toolbar, menus and canvas-based tables.
-Existing documentation screenshots remain historical captures of the old UI.
+The [screenshot gallery](dashboard-screenshots.md) records which captures are
+historical. Current light-theme capture export to repository files remains
+outstanding; the old dark images are not the current dashboard design.

@@ -24,3 +24,11 @@
   fallback flags were inferred from configuration and are not reliable evidence.
 - Historical methodology versions may be unknown; those experiments cannot be
   resumed or replayed as equivalent under the current methodology.
+
+- The dashboard uses explicit refresh rather than continuous automatic polling.
+  Streamlit still supplies widget spacing, toolbar menus and canvas-based tables.
+- Conservative evaluators can exclude correct arithmetic workings or paraphrased
+  false-premise rejections as ambiguous. Coverage and exclusions must accompany
+  accuracy; very small case samples do not support broad model-quality claims.
+- There is currently no repository LICENSE file or declared package license.
+  Do not infer an open-source license grant from the public source repository.

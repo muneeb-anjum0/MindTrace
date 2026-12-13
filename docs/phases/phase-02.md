@@ -1,5 +1,10 @@
 # Phase 2 — Reproducible experiment engine
 
+> Historical implementation record. Commands, measurements, versions and release
+> statements below describe their original checkpoints. See the current
+> [README](../../README.md) and [release record](../release-readiness.md) for usage
+> and supported scope.
+
 Phase 2 builds a deterministic experiment workflow on the Phase 1 local
 inference foundation. The database, model files and inference runtime remain
 local; generated model text is treated as data and is never executed.
@@ -53,11 +58,12 @@ uv run mindtrace experiment list
 Run the created experiment by its returned ID, then inspect its result:
 
 ```bash
-uv run mindtrace experiment run <EXPERIMENT_ID>
-uv run mindtrace experiment status <EXPERIMENT_ID>
-uv run mindtrace experiment stats <EXPERIMENT_ID>
-uv run mindtrace experiment manifest <EXPERIMENT_ID>
-uv run mindtrace experiment export <EXPERIMENT_ID> results.json --format json
+EXPERIMENT_ID=replace-with-the-created-id
+uv run mindtrace experiment run "$EXPERIMENT_ID"
+uv run mindtrace experiment status "$EXPERIMENT_ID"
+uv run mindtrace experiment stats "$EXPERIMENT_ID"
+uv run mindtrace experiment manifest "$EXPERIMENT_ID"
+uv run mindtrace experiment export "$EXPERIMENT_ID" results.json --format json
 ```
 
 The sample is intentionally one case and one model for a small local smoke run.
