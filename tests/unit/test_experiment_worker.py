@@ -480,7 +480,7 @@ def test_manifest_is_immutable_and_exports_are_atomic_and_csv_safe(
         session.commit()
 
     manifest = create_manifest(database, experiment_id)
-    assert manifest["manifest_schema_version"] == 3
+    assert manifest["manifest_schema_version"] == 4
     assert manifest["dataset"]["case_count"] == 48
     assert manifest["execution"]["evaluation_outcomes"] == {"incorrect": 1}
     assert manifest["execution"]["runtime_versions"] == ["fake-runtime 1.0"]
@@ -627,7 +627,9 @@ def test_mixed_results_are_explicit_and_block_further_execution(tmp_path: Path) 
     database = _database(tmp_path)
     model = tmp_path / "model.gguf"
     model.write_bytes(b"mixed methodology")
-    experiment_id = _create_experiment(database, model, tmp_path / "cache", repetitions=3)
+    experiment_id = _create_experiment(
+        database, model, tmp_path / "cache", repetitions=3, max_attempts=2
+    )
     worker = ExperimentWorker(
         database,
         Settings(_env_file=None, gpu_layers=0),
@@ -878,3 +880,206 @@ def test_worker_rejects_changed_persisted_dataset_before_inference(tmp_path: Pat
         worker.run(experiment_id)
     assert provider.inference_calls == 0
     assert not provider.started_paths
+
+
+def test_adaptive_worker_runs_five_requests_and_keeps_runtime_lease(tmp_path: Path) -> None:
+    import threading
+
+    from mindtrace.experiments.scheduling import CapacityDecision
+    from mindtrace.persistence.experiment_models import WorkerLeaseRecord
+    from mindtrace.persistence.task_queue import TaskQueue
+
+    database = _database(tmp_path)
+    model = tmp_path / "parallel.gguf"
+    model.write_bytes(b"parallel test fixture")
+    experiment_id = _create_experiment(database, model, tmp_path / "cache", repetitions=10)
+    barrier = threading.Barrier(5, timeout=10)
+    lock = threading.Lock()
+
+    class ParallelProvider(FakeProvider):
+        active = 0
+        maximum = 0
+
+        def infer(self, prompt: str, **kwargs) -> InferenceResult:
+            with lock:
+                self.active += 1
+                self.maximum = max(self.maximum, self.active)
+            try:
+                barrier.wait()
+                with database.session() as session:
+                    assert session.scalar(select(WorkerLeaseRecord.owner_id)) is not None
+                    session.rollback()
+                    assert TaskQueue(session).claim_next("unrelated-worker", max_active=5) is None
+                return super().infer(prompt, **kwargs)
+            finally:
+                with lock:
+                    self.active -= 1
+
+        def stop(self) -> None:
+            assert self.active == 0
+            super().stop()
+
+    provider = ParallelProvider("Mars")
+    worker = ExperimentWorker(
+        database,
+        Settings(_env_file=None),
+        provider_factory=lambda *_: provider,
+        capacity_provider=lambda *_: CapacityDecision(5, "deterministic test capacity"),
+        fingerprint_cache_dir=tmp_path / "cache",
+    )
+    assert worker.run(experiment_id) == 10
+    assert provider.maximum == 5
+    assert len(provider.started_paths) == 1
+    with database.session() as session:
+        assert session.scalar(select(func.count()).select_from(EvaluationResultRecord)) == 10
+        assert session.scalar(select(WorkerLeaseRecord.owner_id)) is None
+        configs = list(session.scalars(select(RuntimeConfiguration)))
+        assert len(configs) == 10
+        assert {row.parallel_slots for row in configs} == {5}
+    manifest = create_manifest(database, experiment_id)
+    assert manifest["manifest_schema_version"] == 4
+    assert {r["parallel_slots"] for r in manifest["execution"]["runtime_configurations"]} == {5}
+
+
+@pytest.mark.parametrize("action,expected", [("pause", "paused"), ("cancel", "cancelled")])
+def test_parallel_worker_drains_before_pause_or_cancellation(
+    tmp_path: Path, action: str, expected: str
+) -> None:
+    import threading
+
+    from mindtrace.experiments.scheduling import CapacityDecision
+
+    database = _database(tmp_path)
+    model = tmp_path / "parallel-control.gguf"
+    model.write_bytes(b"parallel control fixture")
+    experiment_id = _create_experiment(database, model, tmp_path / "cache", repetitions=10)
+    started = threading.Event()
+    release = threading.Event()
+    lock = threading.Lock()
+    errors: list[BaseException] = []
+
+    class BlockingProvider(FakeProvider):
+        active = 0
+
+        def infer(self, prompt: str, **kwargs) -> InferenceResult:
+            with lock:
+                self.active += 1
+                if self.active == 3:
+                    started.set()
+            assert release.wait(10)
+            return super().infer(prompt, **kwargs)
+
+    provider = BlockingProvider("Mars")
+    worker = ExperimentWorker(
+        database,
+        Settings(_env_file=None),
+        provider_factory=lambda *_: provider,
+        capacity_provider=lambda *_: CapacityDecision(3, "test capacity"),
+        fingerprint_cache_dir=tmp_path / "cache",
+    )
+
+    def run() -> None:
+        try:
+            worker.run(experiment_id)
+        except BaseException as exc:
+            errors.append(exc)
+
+    thread = threading.Thread(target=run)
+    thread.start()
+    try:
+        assert started.wait(10)
+        with database.session() as session:
+            repository = ExperimentRepository(session)
+            getattr(repository, action)(experiment_id)
+            session.commit()
+    finally:
+        release.set()
+        thread.join(timeout=15)
+    assert not thread.is_alive()
+    assert not errors
+    _assert_experiment_state(database, experiment_id, expected)
+    assert provider.inference_calls == 3
+    with database.session() as session:
+        assert session.scalar(select(func.count()).select_from(EvaluationResultRecord)) == 3
+
+
+def test_parallel_retry_uses_a_new_attempt_owner(tmp_path: Path) -> None:
+    import threading
+
+    from mindtrace.experiments.scheduling import CapacityDecision
+    from mindtrace.persistence.experiment_models import ExecutionAttemptRecord
+
+    database = _database(tmp_path)
+    model = tmp_path / "parallel-retry.gguf"
+    model.write_bytes(b"parallel retry fixture")
+    experiment_id = _create_experiment(
+        database, model, tmp_path / "cache", repetitions=3, max_attempts=2
+    )
+    barrier = threading.Barrier(3, timeout=10)
+    lock = threading.Lock()
+
+    class RetryProvider(FakeProvider):
+        calls = 0
+
+        def infer(self, prompt: str, **kwargs) -> InferenceResult:
+            with lock:
+                self.calls += 1
+                call = self.calls
+            if call <= 3:
+                barrier.wait()
+            if call == 1:
+                raise InferenceError("retry one parallel request")
+            return super().infer(prompt, **kwargs)
+
+    provider = RetryProvider("Mars")
+    worker = ExperimentWorker(
+        database,
+        Settings(_env_file=None),
+        provider_factory=lambda *_: provider,
+        capacity_provider=lambda *_: CapacityDecision(3, "test capacity"),
+        fingerprint_cache_dir=tmp_path / "cache",
+    )
+    assert worker.run(experiment_id) == 4
+    _assert_experiment_state(database, experiment_id, "completed")
+    with database.session() as session:
+        attempts = list(session.scalars(select(ExecutionAttemptRecord)))
+        repeated = next(
+            task
+            for task in ExperimentRepository(session).tasks(experiment_id)
+            if task.attempt_count == 2
+        )
+        owners = [a.owner_id for a in attempts if a.task_id == repeated.id]
+        assert len(set(owners)) == 2
+        assert session.scalar(select(func.count()).select_from(EvaluationResultRecord)) == 3
+
+
+def test_parallel_startup_failure_retries_without_stopping_worker(tmp_path: Path) -> None:
+    from mindtrace.experiments.scheduling import CapacityDecision
+
+    database = _database(tmp_path)
+    model = tmp_path / "startup.gguf"
+    model.write_bytes(b"startup retry fixture")
+    experiment_id = _create_experiment(
+        database, model, tmp_path / "cache", repetitions=3, max_attempts=2
+    )
+
+    class StartupProvider(FakeProvider):
+        starts = 0
+
+        def start(self, model_path: Path) -> None:
+            self.starts += 1
+            if self.starts == 1:
+                raise InferenceError("transient startup failure")
+            super().start(model_path)
+
+    provider = StartupProvider("Mars")
+    worker = ExperimentWorker(
+        database,
+        Settings(_env_file=None),
+        provider_factory=lambda *_: provider,
+        capacity_provider=lambda *_: CapacityDecision(3, "test capacity"),
+        fingerprint_cache_dir=tmp_path / "cache",
+    )
+    assert worker.run(experiment_id) == 4
+    assert provider.inference_calls == 3
+    _assert_experiment_state(database, experiment_id, "completed")

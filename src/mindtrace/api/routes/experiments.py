@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+from datetime import UTC, datetime
 from typing import Annotated, Any, cast
 
 from fastapi import APIRouter, Depends, Header, Query, Response
@@ -95,6 +96,15 @@ def _experiment_response(session: Session, record: ExperimentRecord) -> Experime
     states = {state: count for state, count in rows}
     planned = sum(states.values())
     finished = sum(states.get(state, 0) for state in _TERMINAL_TASK_STATES)
+    capacity = session.scalar(
+        select(ExperimentEventRecord)
+        .where(
+            ExperimentEventRecord.experiment_id == record.id,
+            ExperimentEventRecord.event_type == "worker.capacity",
+        )
+        .order_by(ExperimentEventRecord.id.desc())
+        .limit(1)
+    )
     return ExperimentResponse(
         experiment_id=record.id,
         name=record.name,
@@ -105,6 +115,9 @@ def _experiment_response(session: Session, record: ExperimentRecord) -> Experime
         created_at=record.created_at.isoformat(),
         started_at=record.started_at.isoformat() if record.started_at else None,
         completed_at=record.completed_at.isoformat() if record.completed_at else None,
+        deleted_at=record.deleted_at.isoformat() if record.deleted_at else None,
+        parallel_limit=capacity.payload.get("slots") if capacity else None,
+        scheduling_reason=capacity.payload.get("reason") if capacity else None,
     )
 
 
@@ -205,12 +218,21 @@ def list_experiments(
     database: Annotated[Database, Depends(get_database)],
     offset: Annotated[int, Query(ge=0)] = 0,
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
+    deleted: bool = False,
 ) -> Page[ExperimentResponse]:
+    condition = (
+        ExperimentRecord.deleted_at.is_not(None)
+        if deleted
+        else ExperimentRecord.deleted_at.is_(None)
+    )
     with database.session() as session:
-        total = session.scalar(select(func.count()).select_from(ExperimentRecord)) or 0
+        total = (
+            session.scalar(select(func.count()).select_from(ExperimentRecord).where(condition)) or 0
+        )
         records = list(
             session.scalars(
                 select(ExperimentRecord)
+                .where(condition)
                 .order_by(ExperimentRecord.created_at.desc(), ExperimentRecord.id)
                 .offset(offset)
                 .limit(limit)
@@ -519,3 +541,42 @@ def replay_experiment(
         created=created,
         plan=plan,
     )
+
+
+@router.delete("/{experiment_id}", response_model=ExperimentResponse)
+def delete_experiment(
+    experiment_id: str,
+    database: Annotated[Database, Depends(get_database)],
+) -> ExperimentResponse:
+    with database.session() as session:
+        record = _required_experiment(session, experiment_id)
+        if record.state not in {"completed", "completed_with_errors", "cancelled", "failed"}:
+            raise APIError(
+                409, "run_still_active", "Cancel the run and wait for it to finish first."
+            )
+        active = session.scalar(
+            select(func.count())
+            .select_from(ExecutionTaskRecord)
+            .where(
+                ExecutionTaskRecord.experiment_id == experiment_id,
+                ExecutionTaskRecord.state.in_(["claimed", "running", "evaluating"]),
+            )
+        )
+        if active:
+            raise APIError(409, "run_still_active", "Wait for active tasks to finish first.")
+        record.deleted_at = record.deleted_at or datetime.now(UTC)
+        session.commit()
+        session.refresh(record)
+        return _experiment_response(session, record)
+
+
+@router.post("/{experiment_id}/restore", response_model=ExperimentResponse)
+def restore_experiment(
+    experiment_id: str,
+    database: Annotated[Database, Depends(get_database)],
+) -> ExperimentResponse:
+    with database.session() as session:
+        record = _required_experiment(session, experiment_id)
+        record.deleted_at = None
+        session.commit()
+        return _experiment_response(session, record)

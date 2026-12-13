@@ -89,6 +89,10 @@ async function setup(
         gpu: null,
         gpu_memory: null,
       };
+    else if (path.endsWith("/models/directories"))
+      payload = { directories: ["/home/test/models"] };
+    else if (path.endsWith("/models/discover"))
+      payload = { items: [model], total: 1 };
     else if (path.endsWith("/models")) {
       if (options.failedModels)
         return route.fulfill({
@@ -428,4 +432,84 @@ test("navigation fits a narrow phone viewport", async ({ page }) => {
       () => document.documentElement.scrollWidth <= window.innerWidth,
     ),
   ).toBe(true);
+});
+
+test("model folder scanning and compact details", async ({ page }) => {
+  await setup(page);
+  await page.goto("/");
+  await page.getByLabel("Model folder").fill("/home/test/another-folder");
+  const scan = page.waitForRequest((request) =>
+    request.url().endsWith("/models/discover"),
+  );
+  await page.getByRole("button", { name: "Scan folder" }).click();
+  expect((await scan).postDataJSON()).toEqual({
+    directories: ["/home/test/another-folder"],
+  });
+  await page
+    .getByRole("button", { name: /Details for Local test fixture/ })
+    .click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).not.toBeVisible();
+});
+
+test("run cards disable deletion for active runs", async ({ page }) => {
+  await setup(page, { state: "running" });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Results", exact: true }).click();
+  await expect(
+    page.getByRole("button", { name: /Open UI test fixture/ }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Delete UI test fixture" }),
+  ).toBeDisabled();
+  await expect(page.getByLabel("Run", { exact: true })).toHaveCount(0);
+});
+
+test("deleted run cards can be restored from Trash", async ({ page }) => {
+  await setup(page);
+  let removed = false;
+  await page.route("**/api/v1/experiments**", async (route) => {
+    const url = new URL(route.request().url());
+    if (
+      url.pathname.endsWith("/run-1") &&
+      route.request().method() === "DELETE"
+    ) {
+      removed = true;
+      return route.fulfill({
+        json: { ...run, deleted_at: "2026-12-13T10:00:00Z" },
+      });
+    }
+    if (url.pathname.endsWith("/run-1/restore")) {
+      removed = false;
+      return route.fulfill({ json: { ...run, deleted_at: null } });
+    }
+    if (url.pathname.endsWith("/experiments")) {
+      const visible =
+        url.searchParams.get("deleted") === "true" ? removed : !removed;
+      return route.fulfill({
+        json: { items: visible ? [run] : [], total: visible ? 1 : 0 },
+      });
+    }
+    return route.fallback();
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Results", exact: true }).click();
+  await page.getByRole("button", { name: "Delete UI test fixture" }).click();
+  await page.getByRole("button", { name: "Delete run", exact: true }).click();
+  await expect(
+    page.getByRole("heading", { name: "No runs yet" }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Trash", exact: true }).click();
+  await page.getByRole("button", { name: "Restore", exact: true }).click();
+  await expect(
+    page.getByRole("heading", { name: "Trash is empty" }),
+  ).toBeVisible();
+  await page
+    .getByRole("button", { name: /Past runs/ })
+    .first()
+    .click();
+  await expect(
+    page.getByRole("button", { name: /Open UI test fixture/ }),
+  ).toBeVisible();
 });

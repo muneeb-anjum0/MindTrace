@@ -81,7 +81,7 @@ export function Results({
   const events = useQuery({
     queryKey: ["events", id],
     queryFn: ({ signal }) =>
-      request<Page<{ event_type: string; created_at: string }>>(
+      request<Page<{ event_type: string; occurred_at: string }>>(
         `${base}/events?limit=20`,
         { signal },
       ),
@@ -146,6 +146,18 @@ export function Results({
           <RefreshCw size={17} />
         </button>
       </div>
+      {run.parallel_limit != null && (
+        <div
+          className="parallel-limit"
+          title={run.scheduling_reason || "Adaptive request limit"}
+        >
+          Up to {run.parallel_limit} running at once{" "}
+          <details>
+            <summary>Why?</summary>
+            <small>{run.scheduling_reason}</small>
+          </details>
+        </div>
+      )}
       <div className="run-progress">
         <progress
           max={1}
@@ -568,7 +580,7 @@ export function Results({
             {events.data.items.map((e, i) => (
               <li key={i}>
                 <span>{human(e.event_type)}</span>
-                <small>{date(e.created_at)}</small>
+                <small>{date(e.occurred_at)}</small>
               </li>
             ))}
           </ol>

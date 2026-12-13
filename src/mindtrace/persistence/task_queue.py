@@ -37,8 +37,9 @@ class WorkerLeaseLostError(RuntimeError):
 class TaskQueue:
     ACTIVE_STATES = ("claimed", "running", "evaluating")
 
-    def __init__(self, session: Session) -> None:
+    def __init__(self, session: Session, *, keep_worker_lease: bool = False) -> None:
         self.session = session
+        self.keep_worker_lease = keep_worker_lease
 
     def claim_next(
         self,
@@ -46,7 +47,11 @@ class TaskQueue:
         *,
         lease_seconds: float = 60.0,
         experiment_id: str | None = None,
+        max_active: int = 1,
+        model_id: str | None = None,
     ) -> str | None:
+        if not 1 <= max_active <= 5:
+            raise ValueError("max_active must be between one and five")
         now = datetime.now(UTC)
         now_epoch = now.timestamp()
         with self.session.begin():
@@ -71,15 +76,15 @@ class TaskQueue:
                 return None
             self._recover_expired(now, now_epoch)
             self._enforce_time_budgets(now)
-            active = self.session.scalar(
-                select(ExecutionTaskRecord.id)
-                .where(
-                    ExecutionTaskRecord.state.in_(self.ACTIVE_STATES),
-                    ExecutionTaskRecord.lease_expires_at > now_epoch,
+            active = list(
+                self.session.scalars(
+                    select(ExecutionTaskRecord).where(
+                        ExecutionTaskRecord.state.in_(self.ACTIVE_STATES),
+                        ExecutionTaskRecord.lease_expires_at > now_epoch,
+                    )
                 )
-                .limit(1)
             )
-            if active is not None:
+            if len(active) >= max_active or any(task.worker_id != worker_id for task in active):
                 return None
             query = (
                 select(ExecutionTaskRecord)
@@ -98,6 +103,13 @@ class TaskQueue:
             )
             if experiment_id is not None:
                 query = query.where(ExecutionTaskRecord.experiment_id == experiment_id)
+            if model_id is not None:
+                query = query.where(ExecutionTaskRecord.model_id == model_id)
+            if active:
+                query = query.where(
+                    ExecutionTaskRecord.model_id == active[0].model_id,
+                    ExecutionTaskRecord.experiment_id == active[0].experiment_id,
+                )
             task = self.session.scalar(query)
             if task is None:
                 self._release_lease(worker_id)
@@ -283,6 +295,8 @@ class TaskQueue:
         binary_path: str | None,
         gpu_layers: int,
         context_size: int,
+        parallel_slots: int | None = None,
+        server_context_size: int | None = None,
     ) -> int:
         now = datetime.now(UTC)
         with self.session.begin():
@@ -328,6 +342,8 @@ class TaskQueue:
                     runtime_version=runtime_version,
                     gpu_layers=gpu_layers,
                     context_size=context_size,
+                    parallel_slots=parallel_slots,
+                    server_context_size=server_context_size,
                     created_at=now,
                 )
             )
@@ -345,6 +361,8 @@ class TaskQueue:
         binary_path: str | None,
         gpu_layers: int,
         context_size: int,
+        parallel_slots: int | None = None,
+        server_context_size: int | None = None,
     ) -> None:
         now = datetime.now(UTC)
         with self.session.begin():
@@ -371,6 +389,8 @@ class TaskQueue:
                     runtime_version=runtime_version,
                     gpu_layers=gpu_layers,
                     context_size=context_size,
+                    parallel_slots=parallel_slots,
+                    server_context_size=server_context_size,
                     created_at=now,
                 )
             )
@@ -615,7 +635,42 @@ class TaskQueue:
             raise RuntimeError(f"task {task.id} has no matching execution attempt")
         return attempt
 
+    def rotate_idle_owner(self, old_owner: str, new_owner: str) -> None:
+        with self.session.begin():
+            active = self.session.scalar(
+                select(ExecutionTaskRecord.id)
+                .where(
+                    ExecutionTaskRecord.worker_id == old_owner,
+                    ExecutionTaskRecord.state.in_(self.ACTIVE_STATES),
+                )
+                .limit(1)
+            )
+            if active is None:
+                self.session.execute(
+                    update(WorkerLeaseRecord)
+                    .where(
+                        WorkerLeaseRecord.id == 1,
+                        WorkerLeaseRecord.owner_id == old_owner,
+                    )
+                    .values(owner_id=new_owner)
+                )
+
+    def release_idle_owner(self, worker_id: str) -> None:
+        with self.session.begin():
+            self._release_lease(worker_id)
+
     def _release_lease(self, worker_id: str) -> None:
+        self.session.flush()
+        active = self.session.scalar(
+            select(ExecutionTaskRecord.id)
+            .where(
+                ExecutionTaskRecord.worker_id == worker_id,
+                ExecutionTaskRecord.state.in_(self.ACTIVE_STATES),
+            )
+            .limit(1)
+        )
+        if active is not None or self.keep_worker_lease:
+            return
         self.session.execute(
             update(WorkerLeaseRecord)
             .where(

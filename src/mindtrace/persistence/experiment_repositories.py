@@ -202,7 +202,9 @@ class ExperimentRepository:
     def list_all(self) -> list[ExperimentRecord]:
         return list(
             self.session.scalars(
-                select(ExperimentRecord).order_by(ExperimentRecord.created_at.desc())
+                select(ExperimentRecord)
+                .where(ExperimentRecord.deleted_at.is_(None))
+                .order_by(ExperimentRecord.created_at.desc())
             )
         )
 

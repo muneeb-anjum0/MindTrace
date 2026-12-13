@@ -1,8 +1,15 @@
-import { useState } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { post } from "../api";
+import { useEffect, useRef, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { post, request } from "../api";
 import type { Dataset, DatasetDetail, Model, Specification } from "../types";
 import { Empty, ErrorNotice, human, Loading, SearchField } from "./ui";
+function storedFolder(): string | null {
+  try {
+    return localStorage.getItem("mindtrace-model-folder");
+  } catch {
+    return null;
+  }
+}
 export function ModelStep({
   models,
   loading,
@@ -18,9 +25,26 @@ export function ModelStep({
 }) {
   const client = useQueryClient();
   const [search, setSearch] = useState("");
+  const [path, setPath] = useState<string | null>(storedFolder);
+  const [detail, setDetail] = useState<Model | null>(null);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const roots = useQuery({
+    queryKey: ["model-directories"],
+    queryFn: ({ signal }) =>
+      request<{ directories: string[] }>("/models/directories", { signal }),
+  });
+  const folder = path ?? roots.data?.directories[0] ?? "";
   const scan = useMutation({
-    mutationFn: () => post("/models/discover"),
-    onSuccess: () => client.invalidateQueries({ queryKey: ["models"] }),
+    mutationFn: (directory: string) =>
+      post("/models/discover", { directories: [directory] }),
+    onSuccess: async (_result, directory) => {
+      try {
+        localStorage.setItem("mindtrace-model-folder", directory);
+      } catch {
+        /* The input still works when browser storage is unavailable. */
+      }
+      await client.invalidateQueries({ queryKey: ["models"] });
+    },
   });
   const check = useMutation({
     mutationFn: (id: string) =>
@@ -28,8 +52,32 @@ export function ModelStep({
         `/models/${encodeURIComponent(id)}/validate`,
       ),
   });
+  useEffect(() => {
+    if (detail && !dialog.current?.open) dialog.current?.showModal();
+    if (!detail && dialog.current?.open) dialog.current.close();
+  }, [detail]);
   return (
     <>
+      <div className="model-folder">
+        <label>
+          Model folder
+          <input
+            aria-label="Model folder"
+            placeholder="/home/you/models"
+            value={folder}
+            disabled={scan.isPending}
+            onChange={(e) => setPath(e.target.value)}
+          />
+        </label>
+        <button
+          type="button"
+          className="button secondary small"
+          disabled={!folder.trim() || scan.isPending || check.isPending}
+          onClick={() => scan.mutate(folder.trim())}
+        >
+          {scan.isPending ? "Scanning…" : "Scan folder"}
+        </button>
+      </div>
       <div className="list-toolbar">
         {models.length > 4 ? (
           <SearchField
@@ -39,46 +87,37 @@ export function ModelStep({
             label="Search models"
           />
         ) : (
-          <span className="muted">{draft.model_ids.length} selected</span>
+          <span className="muted">{models.length} models</span>
         )}
-        <button
-          type="button"
-          className="button secondary small"
-          disabled={scan.isPending || check.isPending}
-          onClick={() => scan.mutate()}
-        >
-          {scan.isPending ? "Scanning…" : "Scan for models"}
-        </button>
+        <small>{draft.model_ids.length} selected</small>
       </div>
-      <ErrorNotice error={error || scan.error || check.error} />
-      {scan.isSuccess && (
-        <small role="status">{models.length} models found.</small>
-      )}
+      <ErrorNotice error={error || roots.error || scan.error || check.error} />
+      {scan.isSuccess && <small role="status">Scan complete.</small>}
       {check.isSuccess && (
         <p role="status" className="inline-success">
           Model verified. Runtime:{" "}
-          {check.data.runtime_version || "unknown version"}. GPU use is not
-          confirmed by this check.
+          {check.data.runtime_version || "unknown version"}. This does not
+          confirm GPU use.
         </p>
       )}
       {loading ? (
         <Loading />
       ) : !error && !models.length ? (
         <Empty title="No models found">
-          Set your GGUF folder in <code>MINDTRACE_MODEL_DIRS</code>, then scan.
+          Enter your model folder and scan it.
         </Empty>
       ) : (
-        <div className="model-options">
+        <div className="model-options compact-models">
           {models
             .filter((m) =>
               m.filename.toLowerCase().includes(search.toLowerCase()),
             )
             .map((m) => (
               <div
-                className={`model-option ${draft.model_ids.includes(m.id) ? "selected" : ""}`}
+                className={`model-row ${draft.model_ids.includes(m.id) ? "selected" : ""}`}
                 key={m.id}
               >
-                <label>
+                <label title={m.filename}>
                   <input
                     type="checkbox"
                     checked={draft.model_ids.includes(m.id)}
@@ -95,40 +134,89 @@ export function ModelStep({
                       })
                     }
                   />
-                  <span>
-                    <strong>{m.filename}</strong>
-                    <small>
-                      {m.quantization || "Unknown quantization"} ·{" "}
-                      {(m.file_size / 1024 ** 3).toFixed(2)} GB
-                    </small>
-                  </span>
+                  <strong>{m.filename}</strong>
+                  <small>
+                    {m.quantization || "Unknown"} ·{" "}
+                    {(m.file_size / 1024 ** 3).toFixed(1)} GB
+                  </small>
                 </label>
-                <details>
-                  <summary>Details</summary>
-                  <div className="model-details">
-                    <p>
-                      {m.architecture || "Unknown architecture"} · Context:{" "}
-                      {m.context_length?.toLocaleString() || "unknown"}
-                    </p>
-                    <small>ID: {m.id}</small>
-                    <small>Fingerprint: {m.fingerprint}</small>
-                    <p>Compatibility record: {m.compatibility}</p>
-                    <button
-                      type="button"
-                      className="button secondary small"
-                      disabled={check.isPending || scan.isPending}
-                      onClick={() => check.mutate(m.id)}
-                    >
-                      {check.isPending && check.variables === m.id
-                        ? "Checking…"
-                        : "Check model"}
-                    </button>
-                  </div>
-                </details>
+                <button
+                  type="button"
+                  className="model-detail-button"
+                  aria-label={`Details for ${m.filename}`}
+                  onClick={() => {
+                    check.reset();
+                    setDetail(m);
+                  }}
+                >
+                  Details
+                </button>
               </div>
             ))}
         </div>
       )}
+      <dialog
+        ref={dialog}
+        className="model-dialog"
+        onClose={() => setDetail(null)}
+        onCancel={() => setDetail(null)}
+        onClick={(e) => {
+          if (e.target === e.currentTarget) dialog.current?.close();
+        }}
+      >
+        {detail && (
+          <>
+            <div className="dialog-heading">
+              <h2>Model details</h2>
+              <button
+                type="button"
+                className="button secondary small"
+                onClick={() => dialog.current?.close()}
+              >
+                Close
+              </button>
+            </div>
+            <h3>{detail.filename}</h3>
+            <dl className="model-detail-list">
+              {[
+                ["Architecture", detail.architecture || "Unknown"],
+                ["Quantization", detail.quantization || "Unknown"],
+                [
+                  "File size",
+                  `${(detail.file_size / 1024 ** 3).toFixed(2)} GB`,
+                ],
+                [
+                  "Context length",
+                  detail.context_length?.toLocaleString() || "Unknown",
+                ],
+                ["Compatibility", detail.compatibility],
+                ["Model ID", detail.id],
+                ["Fingerprint", detail.fingerprint],
+              ].map(([label, value]) => (
+                <div key={label}>
+                  <dt>{label}</dt>
+                  <dd>{value}</dd>
+                </div>
+              ))}
+            </dl>
+            <ErrorNotice error={check.error} />
+            {check.isSuccess && (
+              <p role="status" className="inline-success">
+                Identity verified. Runtime:{" "}
+                {check.data.runtime_version || "unknown version"}.
+              </p>
+            )}
+            <button
+              type="button"
+              className="button secondary small"
+              disabled={check.isPending || scan.isPending}
+              onClick={() => check.mutate(detail.id)}
+            >
+              {check.isPending ? "Checking…" : "Check model"}
+            </button>
+          </>
+        )}
+      </dialog>
     </>
   );
 }

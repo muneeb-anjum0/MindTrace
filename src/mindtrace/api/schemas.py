@@ -54,6 +54,10 @@ class SystemStatusResponse(BaseModel):
     gpu_driver: str | None
 
 
+class ModelDiscoveryRequest(APIRequest):
+    directories: list[str] = Field(min_length=1, max_length=16)
+
+
 class ModelResponse(BaseModel):
     id: str
     filename: str
@@ -110,6 +114,9 @@ class ExperimentResponse(BaseModel):
     created_at: str
     started_at: str | None
     completed_at: str | None
+    deleted_at: str | None = None
+    parallel_limit: int | None = None
+    scheduling_reason: str | None = None
 
 
 class ExperimentSubmissionResponse(BaseModel):

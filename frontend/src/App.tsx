@@ -13,7 +13,8 @@ import type {
 import { ModelStep, QuestionStep } from "./components/Setup";
 import { ExperimentForm } from "./components/ExperimentForm";
 import { Results } from "./components/Results";
-import { Empty, ErrorNotice, human, Loading, date } from "./components/ui";
+import { RunHistory } from "./components/RunHistory";
+import { ErrorNotice, human, Loading } from "./components/ui";
 const initial: Specification = {
   spec_version: 1,
   name: "",
@@ -33,6 +34,7 @@ export function App() {
   const client = useQueryClient();
   const [draft, setDraft] = useState(initial);
   const [approve, setApprove] = useState(false);
+  const [trash, setTrash] = useState(false);
   const [step, setStep] = useState(() =>
     new URLSearchParams(window.location.search).has("experiment") ? 4 : 0,
   );
@@ -85,6 +87,7 @@ export function App() {
     },
   });
   function chooseRun(id: string) {
+    setTrash(false);
     setSelected(id);
     setStep(4);
     const url = new URL(window.location.href);
@@ -114,7 +117,7 @@ export function App() {
     (n === 1 && draft.model_ids.length > 0) ||
     (n === 2 && draft.model_ids.length > 0 && draft.case_ids.length > 0) ||
     (n === 3 && prepared !== null) ||
-    (n === 4 && !!id);
+    n === 4;
   useEffect(() => {
     document.getElementById("step-title")?.focus();
     window.scrollTo({ top: 0, behavior: "auto" });
@@ -336,37 +339,28 @@ export function App() {
                 <Loading />
               ) : (
                 <>
-                  <label className="run-selector">
-                    Run
-                    <select
-                      value={id}
-                      onChange={(e) => chooseRun(e.target.value)}
-                    >
-                      {!id && <option value="">No runs yet</option>}
-                      {id &&
-                        !history.data?.some((r) => r.experiment_id === id) && (
-                          <option value={id}>{id}</option>
-                        )}
-                      {history.data?.map((r) => (
-                        <option key={r.experiment_id} value={r.experiment_id}>
-                          {r.name} · {date(r.created_at)}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  {id ? (
+                  <RunHistory
+                    runs={history.data || []}
+                    selected={id}
+                    chooseRun={chooseRun}
+                    trash={trash}
+                    setTrash={setTrash}
+                    deleted={(deletedId) => {
+                      if (deletedId === id) {
+                        setSelected("");
+                        const url = new URL(window.location.href);
+                        url.searchParams.delete("experiment");
+                        window.history.replaceState(null, "", url);
+                      }
+                    }}
+                  />
+                  {!trash && id && (
                     <Results
                       key={id}
                       id={id}
                       models={models.data || []}
                       chooseRun={chooseRun}
                     />
-                  ) : (
-                    !history.isError && (
-                      <Empty title="No runs yet">
-                        Start an experiment to see its answers here.
-                      </Empty>
-                    )
                   )}
                 </>
               )}
