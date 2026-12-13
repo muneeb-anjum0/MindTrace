@@ -114,15 +114,18 @@ fieldset {
   padding: 0;
   margin: 0;
 }
+.top-dock,
+.workspace {
+  width: calc(100% - 44px);
+  max-width: 730px;
+}
 .top-dock {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 25px;
-  width: calc(100% - 44px);
-  max-width: 960px;
   margin: 20px auto 0;
-  padding: 12px 17px 12px 23px;
+  padding: 8px 14px 8px 19px;
   background: #fffdf8;
   border: 1px solid #e0e2d6;
   border-radius: 22px;
@@ -145,7 +148,7 @@ fieldset {
   background: transparent;
   border: 0;
   border-radius: 12px;
-  padding: 10px 14px;
+  padding: 8px 11px;
   font-size: 12px;
   color: #5b6752;
   transition:
@@ -165,10 +168,9 @@ fieldset {
   cursor: default;
 }
 .workspace {
-  width: calc(100% - 44px);
-  max-width: 730px;
   margin: 40px auto 25px;
 }
+.top-dock.step-4,
 .workspace.step-4 {
   max-width: 960px;
 }
@@ -1255,8 +1257,8 @@ td small {
 @media (max-width: 760px) {
   .top-dock {
     margin-top: 12px;
-    padding: 15px;
-    gap: 15px;
+    padding: 10px 12px;
+    gap: 8px;
     flex-wrap: wrap;
     border-radius: 19px;
     width: calc(100% - 26px);

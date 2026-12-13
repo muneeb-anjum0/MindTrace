@@ -127,7 +127,7 @@ export function App() {
       <a className="skip-link" href="#step-title">
         Skip to content
       </a>
-      <header className="top-dock">
+      <header className={`top-dock step-${step}`}>
         <a
           className="brand"
           href="/"
