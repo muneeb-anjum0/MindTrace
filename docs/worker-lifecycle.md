@@ -1,9 +1,9 @@
 # Worker lifecycle
 
-`uv run mindtrace worker start` continuously polls queued, running, pausing
-and cancelling experiments. The worker claims tasks transactionally from
-SQLite, uses a singleton worker lease to serialize inference by default, and
-performs one task at a time. HTTP submission never runs inference inline.
+Start the worker with `uv run mindtrace worker start`. It polls queued, running,
+pausing and cancelling experiments, then claims tasks through SQLite. A single
+worker lease keeps inference to one task at a time. The API queues work; the
+worker runs it.
 
 ```mermaid
 sequenceDiagram

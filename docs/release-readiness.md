@@ -12,8 +12,7 @@ has been published, and the repository has no declared license.
 The latest verified implementation suite passed 193 tests, skipped three opt-in
 model tests and reported 79.59% coverage against the 70% target.
 [Implementation CI](https://github.com/muneeb-anjum0/MindTrace/actions/runs/49096879724)
-passed. Documentation-only verification and final-commit CI are recorded after
-this pass. This is not a security certification; native binary provenance and
+passed. The documentation commits `74a62ef` and `85d114b` also passed remote CI. This is not a security certification; native binary provenance and
 CUDA RPC build configuration remain limited as described in [security](security.md).
 
 The sections below preserve earlier checkpoints and their then-current status.

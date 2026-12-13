@@ -1,47 +1,35 @@
 # MindTrace
 
-A local application for comparing language-model behavior under controlled prompt changes. Plan experiments, run GGUF models through llama.cpp, inspect responses and evaluation outcomes, and export reproducible records.
+MindTrace runs local language-model experiments. Give it a dataset, choose GGUF models and prompt variations, then compare the answers. It saves the prompts, settings and results so you can check what happened or run the experiment again.
 
-Built with **Python · FastAPI · Streamlit · SQLite · llama.cpp · NumPy/SciPy · Plotly**. Supports CPU inference and compatible CUDA runtimes.
+It uses Python, FastAPI, Streamlit, SQLite and llama.cpp. Inference runs on CPU or a compatible CUDA setup.
 
-## What you can do
+## [Getting started](docs/README.md#installation-and-configuration)
 
-- Discover local models and inspect versioned datasets.
-- Plan prompt interventions with recorded settings, fingerprints and paired seeds.
-- Run durable experiments with retries, interruption recovery and lifecycle controls.
-- Compare matched results with explicit evaluation coverage and uncertainty.
-- Export responses, statistics and immutable manifests; replay compatible experiments.
+Install the dependencies, configure your model directory and llama.cpp server, and start the app. The guide includes a [first experiment](docs/README.md#quick-start-experiment) using either the dashboard or CLI.
 
-## [Install and run](docs/README.md#installation-and-configuration)
+## [Dashboard](docs/api-and-dashboard.md#research-desk-navigation-and-appearance)
 
-Start with the prerequisites, CPU/CUDA configuration and service startup instructions. Then follow the [dashboard or CLI quick start](docs/README.md#quick-start-experiment).
+Discover models, browse datasets, build experiments and inspect responses across eight pages. The [gallery](docs/dashboard-screenshots.md) still shows the older dashboard; screenshots of the light theme have not been added yet.
 
-## [Explore the dashboard](docs/api-and-dashboard.md#research-desk-navigation-and-appearance)
+## [How it works](docs/architecture.md)
 
-Eight focused pages: Overview, Model Lab, Dataset Explorer, Experiment Studio, Live Runs, Analysis, Response Explorer, and Exports & Replay. See the [screenshot gallery](docs/dashboard-screenshots.md) for capture provenance and current-image status.
+The API saves the experiment plan in SQLite. A separate worker runs one task at a time, saves the model's response, then evaluates it. Saved responses can be reused if evaluation needs to be retried.
 
-## [Understand the architecture](docs/architecture.md)
+Read about the [execution pipeline](docs/README.md#end-to-end-execution), [database](docs/data-model.md), [worker recovery](docs/worker-lifecycle.md) or [llama.cpp adapter](docs/inference-runtime.md).
 
-See how the API, worker, SQLite queue and inference runtime fit together. Continue with the [execution pipeline](docs/README.md#end-to-end-execution), [data model](docs/data-model.md), [worker recovery](docs/worker-lifecycle.md) and [runtime integration](docs/inference-runtime.md).
+## [Results and evaluation](docs/statistical-methodology.md)
 
-## [Understand the results](docs/statistical-methodology.md)
+A completed task can still have a wrong or ambiguous answer. The methodology guide explains what counts toward accuracy, how comparisons are matched and where the statistics fall short. [Benchmarks](docs/benchmarks.md) record the CPU and CUDA measurements and the machine used.
 
-Read the evaluation rules, accuracy denominators, matched comparisons and uncertainty limits. [Recorded benchmarks](docs/benchmarks.md) include hardware, runtime builds, configurations and measurement limitations.
+## [Developer guide](docs/README.md)
 
-## [Use the API](docs/api-and-dashboard.md#endpoint-groups)
+Setup, CLI examples, project structure and tests. For HTTP endpoints, see the [API guide](docs/api-and-dashboard.md#endpoint-groups) or `/api/v1/docs` on the running API.
 
-Browse the endpoint groups or open `/api/v1/docs` on the running local API for interactive documentation.
+The portable suite passes 193 tests, with 3 optional model tests skipped and 79.59% coverage. [Release checks](docs/release-readiness.md), [security notes](docs/security.md), [known limitations](docs/known-limitations.md) and the [changelog](CHANGELOG.md) have the details.
 
-## [Check verification and limitations](docs/release-readiness.md)
+## Project status
 
-Portable verification: **193 passed, 3 opt-in skips; 79.59% coverage** against a 70% target. See [testing commands](docs/README.md#tests-and-ci), [security](docs/security.md), [known limitations](docs/known-limitations.md) and [draft release notes](docs/release-notes-0.1.0.md).
+MindTrace is intended for one user on Linux, with trusted local models. Keep the services on localhost: the API has no login or authentication.
 
-The supported setup is a single user on Linux with trusted local models and loopback-only services. The API has no authentication. Current light-theme screenshot files remain outstanding.
-
-## [Full developer guide](docs/README.md)
-
-Detailed setup, technology choices, project structure, CLI examples, reproducibility and [documentation index](docs/README.md#documentation-index). The [changelog](CHANGELOG.md) and historical [Phase 1](docs/phases/phase-01.md), [Phase 2](docs/phases/phase-02.md) and [Phase 3](docs/phases/phase-03.md) reports record development progress.
-
-## License and contributions
-
-No project license is currently declared. Contribution and verification rules are in [AGENTS.md](AGENTS.md).
+There is no declared project license yet. The repository's development rules are in [AGENTS.md](AGENTS.md).

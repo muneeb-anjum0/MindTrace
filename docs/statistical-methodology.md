@@ -1,8 +1,8 @@
 # Statistical methodology
 
-MindTrace reports descriptive evaluation outcomes and matched comparisons. It
-does not calculate a universal intelligence score or treat inference failures
-as incorrect answers.
+MindTrace evaluates each saved response against the dataset case and compares
+matched observations. Inference failures are counted separately from wrong
+answers. The scores describe these experiments, not a model's general ability.
 
 ## Answer evaluation
 

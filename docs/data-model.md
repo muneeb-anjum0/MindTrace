@@ -1,7 +1,7 @@
 # Data model
 
-Phase 2 extends the Phase 1 inference records with versioned datasets,
-reproducible experiments, durable task execution, and immutable manifests.
+SQLite stores model metadata, dataset snapshots, experiments, tasks and their
+results. The diagram below shows the main records and their relationships.
 
 ```mermaid
 erDiagram
