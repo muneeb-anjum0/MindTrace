@@ -32,4 +32,4 @@ The portable suite passes 193 tests, with 3 optional model tests skipped and 79.
 
 MindTrace is intended for one user on Linux, with trusted local models. Keep the services on localhost: the API has no login or authentication.
 
-There is no declared project license yet. The repository's development rules are in [AGENTS.md](AGENTS.md).
+Licensed under [GNU GPL v3.0](LICENSE) (GPL-3.0-only).

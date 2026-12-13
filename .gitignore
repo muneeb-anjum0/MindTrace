@@ -18,3 +18,5 @@ build/
 runtime/
 *.gguf
 
+# Local agent instructions
+/AGENTS.md

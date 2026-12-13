@@ -7,7 +7,8 @@ trusted-local-model workflow. The final documentation milestone is **not
 complete**: eight current light-theme screenshots still need to be saved into
 the repository. Existing dark captures are preserved in the historical gallery
 and are no longer the README's main UI presentation. No release, tag or package
-has been published, and the repository has no declared license.
+has been published. The project is licensed under [GNU GPL v3.0](../LICENSE)
+(GPL-3.0-only).
 
 The latest verified implementation suite passed 193 tests, skipped three opt-in
 model tests and reported 79.59% coverage against the 70% target.
