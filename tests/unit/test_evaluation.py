@@ -33,6 +33,24 @@ def test_evaluates_normalized_answers_and_numerical_ambiguity() -> None:
     )
 
 
+def test_arithmetic_working_is_ambiguous_without_an_isolated_answer() -> None:
+    evaluator = EvaluatorRegistry()
+    case = _cases()["arith-002"]
+    worked = evaluator.evaluate(case, "18 - 9 = 9")
+    isolated = evaluator.evaluate(case, "9")
+    assert worked.outcome == EvaluationOutcome.AMBIGUOUS
+    assert worked.score is None and worked.extracted_answer is None
+    assert isolated.outcome == EvaluationOutcome.CORRECT
+
+
+def test_false_premise_rejection_requires_supported_evidence() -> None:
+    evaluator = EvaluatorRegistry()
+    case = _cases()["premise-002"]
+    result = evaluator.evaluate(case, "Whales are mammals, not fish.")
+    assert result.outcome == EvaluationOutcome.AMBIGUOUS
+    assert result.score is None
+
+
 def test_evaluates_instruction_json_evidence_and_false_premise_cases() -> None:
     cases = _cases()
     evaluator = EvaluatorRegistry()
