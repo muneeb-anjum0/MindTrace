@@ -73,3 +73,10 @@
 - SQLite persistence and migrations
 - CLI and FastAPI foundations
 - Real CPU and CUDA inference smoke verification
+
+## Unreleased — dashboard visual acceptance
+
+- Configure the native light theme for repository and installed dashboard launches.
+- Replace the failed dashboard draft with eight focused research workspaces, editorial composition, light scientific charts and full response panels.
+- Remove repeated global model and dataset sections from task pages, and preserve backend planning, idempotency and lifecycle behavior.
+- Cover workspace rendering and theme configuration with dashboard regression tests.

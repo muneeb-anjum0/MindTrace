@@ -860,6 +860,8 @@ def serve() -> None:
 @app.command("dashboard")
 def dashboard() -> None:
     """Start the Streamlit dashboard on the configured local interface."""
+    from mindtrace.dashboard.presentation import THEME
+
     settings = get_settings()
     dashboard_path = Path(str(files("mindtrace").joinpath("dashboard", "app.py")))
     subprocess.run(
@@ -877,6 +879,7 @@ def dashboard() -> None:
             "true",
             "--browser.gatherUsageStats",
             "false",
+            *[value for key, setting in THEME.items() for value in (f"--theme.{key}", setting)],
         ],
         check=True,
     )

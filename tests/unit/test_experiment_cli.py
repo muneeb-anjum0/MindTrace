@@ -211,6 +211,8 @@ def test_dashboard_disables_interactive_prompt_and_usage_telemetry(
     assert "--server.headless" in calls[0]
     assert "--browser.gatherUsageStats" in calls[0]
     assert calls[0][calls[0].index("--browser.gatherUsageStats") + 1] == "false"
+    assert calls[0][calls[0].index("--theme.base") + 1] == "light"
+    assert calls[0][calls[0].index("--theme.textColor") + 1] == "#171717"
 
 
 def test_worker_start_drains_ready_experiment_and_stops_cleanly(monkeypatch) -> None:
