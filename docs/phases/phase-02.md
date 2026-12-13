@@ -1,9 +1,8 @@
 # Phase 2 — Reproducible experiment engine
 
-> Historical implementation record. Commands, measurements, versions and release
-> statements below describe their original checkpoints. See the current
-> [README](../../README.md) and [release record](../release-readiness.md) for usage
-> and supported scope.
+> This report describes the project at this phase. Its commands and measurements
+> are kept as a historical record. For current setup and status, see the
+> [README](../../README.md) and [release checks](../release-readiness.md).
 
 Phase 2 builds a deterministic experiment workflow on the Phase 1 local
 inference foundation. The database, model files and inference runtime remain

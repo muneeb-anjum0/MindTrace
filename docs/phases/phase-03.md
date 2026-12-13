@@ -1,9 +1,8 @@
 # Phase 3 — Application API and dashboard
 
-> Historical implementation record. Commands, measurements, versions and release
-> statements below describe their original checkpoints. See the current
-> [README](../../README.md) and [release record](../release-readiness.md) for usage
-> and supported scope.
+> This report describes the project at this phase. Its commands and measurements
+> are kept as a historical record. For current setup and status, see the
+> [README](../../README.md) and [release checks](../release-readiness.md).
 
 ## Delivered
 

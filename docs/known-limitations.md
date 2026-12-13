@@ -1,34 +1,23 @@
 # Known limitations
 
-- MindTrace is a single-user local application. The API has no authentication;
-  keep API, dashboard and runtime bound to loopback. Network exposure and
-  untrusted GGUF files are outside the supported workflow.
-- The default SQLite worker lease serializes inference. Parallel inference
-  workers are not supported by the current resource-management design.
-- The worker is a foreground process. Process supervision, automatic service
-  installation and remote deployment orchestration are not included.
-- Runtime readiness and model identity are distinct: a healthy llama.cpp
-  endpoint does not imply that it has the desired model loaded. Model validation
-  uses the identity endpoint and fails closed when it cannot verify that model.
-- Local model availability varies by machine. Portable CI uses generated
-  fixtures; real CPU/GPU model checks are opt-in and depend on installed GGUFs,
-  runtime binaries, drivers and device memory.
-- Seeds establish controlled task pairing, but do not guarantee bit-identical
-  generation across runtime versions, hardware or GPU kernels.
-- The real two-model comparison is a small integration smoke test, not a
-  benchmark or a claim about general model quality. Statistical results should
-  be interpreted using the documented case-level methods and sample sizes.
+## Local use
 
-- Requested GPU layers do not establish actual device offload. New CPU fallback
-  telemetry is null until a verified observation is available; older stored
-  fallback flags were inferred from configuration and are not reliable evidence.
-- Historical methodology versions may be unknown; those experiments cannot be
-  resumed or replayed as equivalent under the current methodology.
+MindTrace is built for one user on one machine. The API has no authentication, so keep it, the dashboard and llama.cpp on localhost. Only use trusted GGUF files and native binaries.
 
-- The dashboard uses explicit refresh rather than continuous automatic polling.
-  Streamlit still supplies widget spacing, toolbar menus and canvas-based tables.
-- Conservative evaluators can exclude correct arithmetic workings or paraphrased
-  false-premise rejections as ambiguous. Coverage and exclusions must accompany
-  accuracy; very small case samples do not support broad model-quality claims.
-- There is currently no repository LICENSE file or declared package license.
-  Do not infer an open-source license grant from the public source repository.
+SQLite's worker lease allows one inference task at a time. The worker runs in the foreground; there is no service installer or process supervisor. The dashboard needs an explicit refresh to show new results, and Streamlit controls the native widgets, toolbar and canvas-based tables.
+
+## Models and hardware
+
+A healthy llama.cpp server may have the wrong model loaded. MindTrace checks the model path through `/props` and rejects it if the path cannot be verified.
+
+Real-model tests need local GGUF files, a compatible runtime and enough device memory. Portable CI uses fixtures instead. Requesting GPU layers does not prove GPU use. New CPU-fallback telemetry stays null without a verified observation; older flags inferred from configuration are not reliable evidence.
+
+## Experiments and statistics
+
+Seeds help match tasks, but cannot guarantee identical responses across hardware, GPU kernels or runtime builds. Experiments with unknown or incompatible methodology versions cannot be resumed or replayed as equivalent to current runs.
+
+The evaluators are conservative. Correct arithmetic workings and some paraphrased false-premise rejections can be marked ambiguous and excluded from accuracy. Read coverage and outcome counts alongside the score. The two-model integration check is a small smoke test; neither it nor a very small case sample supports a broad claim about model quality. See [statistical methodology](statistical-methodology.md).
+
+## License
+
+The repository has no `LICENSE` file or declared package license. Public access to the source does not include an open-source license grant.

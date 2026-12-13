@@ -1,8 +1,8 @@
 # Architecture
 
-MindTrace is a local-first modular monolith. API and Streamlit presentation
-layers call application services; domain logic remains independent of FastAPI,
-SQLAlchemy, Streamlit and llama.cpp.
+MindTrace runs locally as an API, a worker and a Streamlit dashboard. They
+share one Python package. The domain code defines the state rules without
+importing FastAPI, SQLAlchemy, Streamlit or llama.cpp.
 
 ```mermaid
 flowchart TD
@@ -35,30 +35,15 @@ flowchart TD
   Migration[Alembic migrations] --> DB
 ```
 
-Experiment specifications are strictly validated before planning. Plans
-snapshot the dataset and full model fingerprints, derive model-specific task
-IDs and common paired inference seeds deterministically, enforce inference/time
-budgets, and persist a complete task schedule before execution. The worker claims tasks
-transactionally from SQLite, persists inference responses before evaluation,
-and retries evaluation from the stored response without repeating inference.
-Model loading remains sequential by default. Exact prompts, generation
-settings, evaluator and mutation versions, execution order, and per-request
-runtime configuration are captured for reproducibility.
-Planner task identities are deterministic; persisted execution IDs are
-cryptographically namespaced by experiment so replay creates a distinct run
-without duplicating globally shared, content-addressed prompt variants.
+Before a run starts, the planner validates the specification and saves the dataset, model fingerprints, prompts, seeds and task schedule. It checks the inference and time budgets at this point. Task identities are deterministic within a plan; stored execution IDs also include the experiment identity so replay creates a separate run.
 
-Persistence initialization verifies the current Alembic revision and fails with
-an actionable migration command when the schema is missing or outdated.
-Runtime reuse is allowed only after `/props` confirms the requested model path.
-Statistics report measured durations separately from estimates; unknown
-measurements remain null. Accuracy intervals resample independent case
-clusters, and paired comparisons aggregate repetitions within cases before
-case-level exact sign tests. Holm adjustment covers the reported test family.
-Generated responses and imported dataset content are treated as untrusted data
-and are never executed. API writes require same-origin requests when an Origin
-header is present, enforce request-size limits, return structured errors with
-request IDs, and rely on persistent idempotency keys for experiment submission.
+The worker claims one task at a time through a SQLite transaction. It closes the write transaction before inference, then saves the response before evaluation. If evaluation fails and can be retried, the worker uses that saved response. Exact prompts, execution order, generation settings and methodology versions stay attached to the run.
+
+Startup checks the Alembic revision and asks for a migration if the database is missing or outdated. Reusing a llama.cpp server requires `/props` to confirm the requested model path.
+
+Statistics keep missing measurements as null. Accuracy intervals resample cases, and paired comparisons combine repetitions within each case before running an exact sign test. Holm adjustment covers the reported test family. See [statistical methodology](statistical-methodology.md) for the definitions.
+
+The API checks request sizes and origins, returns request IDs with errors and uses persistent idempotency keys to handle repeated submissions. Dataset content and model responses are stored as data and never executed. These checks are described in [security](security.md).
 
 ## Boundaries and tradeoffs
 
@@ -70,8 +55,7 @@ dashboard code translate these operations into user-facing workflows.
 
 The API never performs experiment inference inline. It validates and persists
 work; the worker claims it separately. SQLite is sufficient for this supported
-single-user workload and avoids another local service. A singleton lease is a
-resource-management choice, not an implementation of distributed execution.
+single-user workload and avoids another local service. Only one worker can hold the inference lease; distributed execution is not supported.
 
 Streamlit keeps research forms and result inspection in Python, but its widget
 behavior and canvas-based tables limit layout customization. FastAPI gives the
@@ -95,7 +79,6 @@ flowchart LR
     Install --> Smoke[Run installed migration and CLI help]
 ```
 
-The workflow uses generated fixtures and opt-in model tests. A green run checks
-the application and package workflow; it does not establish the performance or
-security of the separately installed native runtime. See the executable
-[CI workflow](../.github/workflows/ci.yml).
+CI uses generated fixtures. Real-model tests require local model paths and are
+opt-in, so a passing CI run does not verify the installed llama.cpp binary or
+GPU performance. The steps are in the [workflow file](../.github/workflows/ci.yml).

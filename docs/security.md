@@ -1,34 +1,20 @@
 # Security
 
-The API, dashboard and inference runtime bind to `127.0.0.1` by default.
-Prompt text, uploaded datasets and model output are treated as untrusted data
-and are never executed. MindTrace is a single-user local application; the API
-does not implement authentication. Do not expose it on a network. The API accepts only loopback Host headers,
-including for reads, to limit browser DNS-rebinding attacks.
+Keep the API, dashboard and inference server on `127.0.0.1`, which is their default bind address. The API has no authentication. It is meant for a single local user, not a network deployment. Prompt text, imported datasets and model output are never executed as code.
 
-Before inference, MindTrace verifies the loaded model path through llama.cpp's
-`/props` endpoint. A missing or mismatched identity is rejected. External
-runtime processes are never terminated; only a server subprocess started by
-MindTrace is shut down by the adapter. Startup output is retained only in a
-bounded in-memory log tail.
+Before inference, the adapter checks the loaded model path through llama.cpp's `/props` endpoint. A missing or different path is rejected. MindTrace only stops server processes it started itself. Startup output is kept in a bounded in-memory log tail.
 
-Machine-specific paths belong in the ignored `.env` file. The committed
-`.env.example` is illustrative configuration, not an application default.
+Put machine-specific paths in the ignored `.env` file. `.env.example` shows an example configuration; it does not define application defaults.
 
-The API enforces a 1 MiB general request-body limit and a 5 MiB limit for
-dataset validate/import endpoints, rejects cross-origin writes when an Origin
-header is supplied unless its scheme, host and port match the request and its
-host is a loopback address or `localhost`, and attaches a request ID to
-responses and structured errors. Host validation also rejects attacker-controlled names on read requests. Persistent idempotency keys prevent
-duplicate experiment creation on client retries. These controls do not replace
-authentication or a network boundary.
+## API checks
 
-Model discovery resolves candidate paths and skips files whose resolved targets
-are outside the configured model roots, including symlink escapes. Model roots
-and their contents remain trusted local configuration: discovery and later
-opening are separate operations, so this is not a defense against a local
-attacker who can change those files concurrently. Model fingerprints are
-checked again before execution.
+The general request-body limit is 1 MiB; dataset validation and import allow 5 MiB. Host checks apply to reads and writes and reject non-loopback names to limit DNS-rebinding attacks. When a write includes an Origin header, its scheme, host and port must match the request, and the host must be a loopback address or `localhost`.
+
+Responses and structured errors include a request ID. Persistent idempotency keys prevent repeated submissions from creating duplicate experiments. These checks do not make public exposure safe or replace authentication.
+
+## Model files
+
+Discovery resolves file paths and skips targets outside the configured model roots, including symlinks that escape those directories. It checks fingerprints again before execution. Model roots and files must still be trusted: a local attacker who can change them between discovery and opening is outside this protection.
 
 ## Dependency advisory review
 

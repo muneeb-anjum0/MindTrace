@@ -2,32 +2,13 @@
 
 [Back to the project overview](../README.md)
 
-MindTrace is a local application for studying how language-model answers change when the prompt changes. It connects controlled inputs to recorded model responses, task-specific evaluations and a repeatable experiment history.
+This guide covers installation, running an experiment and finding your way around the code. For the implementation details, use the [architecture notes](architecture.md) and the [documentation index](#documentation-index).
 
-The main question is practical: if two models give different answers, or one model changes its answer after a prompt intervention, what actually changed? MindTrace records the dataset, exact prompt, model-file fingerprint, generation settings, seed and evaluator version needed to investigate that question. It is a research workflow rather than a chat interface. Its output is a set of inspectable observations, not a universal model score.
-
-The supported v0.1.0 setup is one user on Linux, trusted local GGUF models, a separately installed llama.cpp server, and services bound to loopback. The [release record](release-readiness.md) contains the verification history and remaining limits.
-
-## Why this project
-
-Comparing a few chat responses is easy. Keeping the comparison controlled becomes harder when there are multiple models, prompt variants, retries and interrupted runs. A failed inference should not become an incorrect answer, and retrying an evaluation should not require generating a second response if the first response was saved.
-
-MindTrace brings these concerns into one application. The planner records the intended work before execution. A durable worker performs that work outside HTTP requests. Evaluation and reporting use the saved records, so a result can be traced back to its inputs and execution attempt.
-
-## Implemented capabilities
-
-| Area | What is available |
-| --- | --- |
-| Inputs | Configured-directory GGUF discovery, metadata, SHA-256 fingerprints, versioned JSONL datasets and a bundled 48-case dataset |
-| Planning | Strict JSON/YAML specifications, baseline and supported prompt interventions, common paired seeds, workload limits and explicit budget approval |
-| Execution | Sequential local inference, task and worker leases, heartbeats, bounded retries, pause/resume/cancel and recovery after interruption |
-| Evaluation | Curated exact, lexical, numeric, JSON, instruction, evidence and false-premise criteria with explicit non-binary outcomes |
-| Analysis | Case-level accuracy, evaluation coverage, case-cluster intervals, matched comparisons and adjusted sign tests |
-| Records | Immutable terminal manifests, checked replay, JSON/CSV/Markdown exports and request-linked runtime configuration |
+MindTrace expects Linux, local GGUF files and a separately installed llama.cpp server. The API, worker and dashboard run as separate processes on the same machine. SQLite stores the experiment plan and results, so closing the dashboard does not discard a run.
 
 ## Dashboard
 
-The dashboard is a Streamlit client of the local API. The current research-desk interface uses a native light theme, numbered editorial sections, focused page layouts and light Plotly charts. It keeps execution state separate from answer correctness.
+The Streamlit dashboard calls the local API. It uses a light theme and has a page for each part of an experiment:
 
 | Workspace | Purpose |
 | --- | --- |
@@ -40,11 +21,11 @@ The dashboard is a Streamlit client of the local API. The current research-desk 
 | Response Explorer | Filter results and read full original/executed prompts, responses, expected answers and evaluator details |
 | Exports & Replay | Download result artifacts, inspect the terminal manifest and request a fingerprint- and methodology-checked replay |
 
-The [screenshot gallery](dashboard-screenshots.md) distinguishes historical captures from the current redesign. Fresh light-theme captures have been inspected in a browser, but repository image export remains outstanding. The earlier dark screenshots are not presented here as the current interface.
+The [gallery](dashboard-screenshots.md) contains screenshots of the older interface. All eight light-theme pages were checked in a browser, but those captures have not been saved in the repository.
 
 ## Architecture
 
-MindTrace is a modular monolith with separate API, worker and dashboard processes. They share the application package; SQLite holds durable experiment state. The dashboard reads and writes through the API, and the worker talks to llama.cpp over HTTP.
+The API, worker and dashboard use the same Python package. The dashboard talks to the API; the worker reads queued tasks from SQLite and sends inference requests to llama.cpp over HTTP.
 
 ```mermaid
 flowchart LR
@@ -65,18 +46,11 @@ flowchart LR
 
 ### Technology choices
 
-| Technology | Role and practical reason |
-| --- | --- |
-| Python 3.12 | One language for validation, inference orchestration, analysis and the UI; strict typing helps keep boundaries clear |
-| FastAPI and Pydantic | Typed request/response schemas, input validation and generated OpenAPI documentation |
-| Streamlit | Research forms, tables and result inspection without a separate JavaScript frontend; native widgets still constrain some visual behavior |
-| SQLite | Durable local storage and a transactional task queue without a separate database service; the worker lease intentionally serializes inference |
-| SQLAlchemy and Alembic | Repository queries, transactions and explicit schema upgrades that preserve existing records |
-| llama.cpp | A local HTTP runtime for GGUF models, with CPU and compatible CUDA builds kept outside the Python package |
-| NumPy and SciPy | Case-cluster resampling and exact sign tests, rather than treating repeated generations as independent cases |
-| Plotly | Interactive scientific charts in the Analysis workspace |
-| uv | Locked dependency management, Python environment setup, CLI execution and package builds |
-| GitHub Actions | Portable checks, migration validation and installation of the built wheel in an isolated environment |
+Python keeps the experiment code, analysis and dashboard in one language. FastAPI and Pydantic handle request validation and generate the API reference. Streamlit provides the forms and tables without a separate frontend, though its widgets limit how much the layout can be customized.
+
+SQLite avoids running another database service. SQLAlchemy handles queries and transactions; Alembic applies schema changes explicitly. A worker lease keeps inference sequential. This suits the current single-user setup.
+
+llama.cpp runs the GGUF models in a separate native process. NumPy and SciPy handle resampling and statistical tests, while Plotly draws the charts. uv manages the locked Python environment, and GitHub Actions checks tests, migrations and package installation.
 
 The [architecture guide](architecture.md) explains the boundaries and the [data model](data-model.md) shows the stored relationships.
 
@@ -107,7 +81,7 @@ Pause and cancellation are cooperative. A request already running can complete b
 
 ## Project structure
 
-The important directories in this repository are:
+Most of the code is under `src/mindtrace/`:
 
 ```text
 MindTrace/
@@ -186,7 +160,9 @@ uv run mindtrace models list
 uv run python scripts/start-local.py
 ```
 
-The launcher applies migrations and starts the API, worker and dashboard. Ctrl-C stops the process groups it owns. It does not terminate an externally owned inference server. `./scripts/bootstrap.sh` is an alternative environment/bootstrap command that installs Python dependencies, creates local output directories and applies migrations; it does not install llama.cpp or model files.
+The launcher applies migrations and starts all three services. Press Ctrl-C to stop them. A llama.cpp server you started yourself is left running.
+
+You can also use `./scripts/bootstrap.sh` to install Python dependencies, create the local output directories and apply migrations. You still need to supply llama.cpp and your models.
 
 To run the processes separately, first apply migrations, then use a terminal for each command:
 
@@ -212,7 +188,7 @@ If the API port changes, set `MINDTRACE_API_URL` when launching the dashboard se
 1. Open Model Lab and discover the configured model directories.
 2. Open Dataset Explorer and inspect `core@1.0.0`, or validate and import your own JSONL snapshot.
 3. Open Experiment Studio. Choose a model and one case for a small smoke run, then set generation settings and a workload cap.
-4. Select **Plan experiment**. The backend count and budget decision are authoritative. Review the plan and submit once with the displayed idempotency key.
+4. Select **Plan experiment** and check the task count and budget before submitting. The displayed idempotency key prevents a repeated submission from creating another experiment.
 5. Submission opens Live Runs for the returned experiment ID. Use **Refresh data** to observe progress. A worker must be running.
 6. Inspect Analysis and Response Explorer. Use Exports & Replay after completion to download results or request a compatible replay.
 
@@ -235,7 +211,7 @@ uv run mindtrace experiment manifest "$EXPERIMENT_ID"
 uv run mindtrace experiment export "$EXPERIMENT_ID" results.json --format json
 ```
 
-The bundled dataset is available without importing it. Exports refuse to overwrite an existing file unless `--overwrite` is supplied. Runtime checks, model loading errors and missing migrations are surfaced rather than replaced with synthetic production results.
+The bundled dataset is available without importing it. Use `--overwrite` if you want an export to replace an existing file. If a command fails, check its error before continuing; the run may need a migration, a different model path or a working llama.cpp server.
 
 ## API reference
 
@@ -278,7 +254,7 @@ Execution failures have no evaluator outcome. A succeeded task means inference a
 
 Accuracy uses binary outcomes only and averages within each case before averaging across cases. Evaluation coverage counts all evaluator outcomes divided by planned tasks. For example, two ambiguous outcomes give full evaluation coverage but no accuracy estimate. The summary field `completed` counts binary outcomes, not successfully executed tasks.
 
-Answer extraction is intentionally conservative. `18 - 9 = 9` is ambiguous because the numeric evaluator does not parse arithmetic workings; an isolated `9` can be correct for that case. Some valid paraphrased false-premise rejections may also remain ambiguous. These limits are reported rather than hidden by changing historical scores.
+Answer extraction is intentionally conservative. `18 - 9 = 9` is ambiguous because the numeric evaluator does not parse arithmetic workings; an isolated `9` can be correct for that case. Some valid paraphrased false-premise rejections may also remain ambiguous. The outcome counts keep these exclusions visible. Historical scores are left unchanged.
 
 Comparisons require matched cases, settings, repetitions and recorded seeds. Repetitions are clustered by case. The implementation uses 2,000 case-bootstrap replicates, exact sign tests and Holm adjustment across reported tests. Intervals are unavailable below two contributing cases and may be degenerate or weak with tiny samples. See [statistical methodology](statistical-methodology.md) for definitions and assumptions.
 
@@ -286,7 +262,7 @@ Comparisons require matched cases, settings, repetitions and recorded seeds. Rep
 
 The saved record includes model fingerprints, a versioned dataset snapshot, specification fingerprint, exact generated prompts, root and per-task seeds, schedule order, generation settings and methodology versions. Request-linked runtime configuration and available telemetry describe what was observed; missing values remain null.
 
-A terminal experiment has an immutable manifest. Replay checks current models, dataset content and recorded methodology before creating a separate queued run. Unknown, mixed or incompatible legacy methodology is rejected. Historical rows and stored manifests are preserved. Common seeds help control comparisons but cannot guarantee bit-identical responses across hardware or native runtime builds.
+Once an experiment reaches a terminal state, its manifest is fixed. Replay checks the current model files, dataset content and saved methodology before queuing a new run. It rejects unknown, mixed or incompatible methodology versions. The original records and manifest stay unchanged. Using the same seeds helps match comparisons, but responses can still differ across hardware or runtime builds.
 
 ## Measured performance
 
@@ -300,7 +276,7 @@ The following observations were recorded on 2026-12-12 using an Intel Core 5 210
 | Warm request median | 1.650 s | 0.211 s |
 | Completion tokens / full request time, median | 8.49 tokens/s | 75.70 tokens/s |
 
-These are small exploratory observations with different runtime builds, not an isolated GPU speedup measurement or a model ranking. Throughput includes prompt processing and HTTP overhead. A separate CUDA smoke attributed 2,746 MiB GPU memory to the owned server process. See [benchmarks](benchmarks.md) for ranges, synthetic application timings, recovery timings and reproduction commands.
+The CPU and CUDA runs used different runtime builds, and each has only three measured samples. That is too little to draw a general speedup or model-quality conclusion. Throughput includes prompt processing and HTTP overhead. In a separate CUDA smoke test, the owned server process used 2,746 MiB of GPU memory. The [benchmark notes](benchmarks.md) include ranges and commands for repeating the measurements.
 
 ## Tests and CI
 
@@ -351,4 +327,4 @@ Phase 1 established local GGUF discovery, runtime integration, persistence and t
 
 ## License and contributions
 
-The repository currently has no `LICENSE` file or declared project license. Do not assume an open-source license grant. There is also no separate `CONTRIBUTING.md`; the existing project workflow is documented in [AGENTS.md](../AGENTS.md), including main-only development, Conventional Commits and required checks. Licensing and a broader contribution policy remain decisions for the repository owner.
+There is no `LICENSE` file or declared package license, so the public repository does not currently include an open-source license grant. There is no separate `CONTRIBUTING.md`. Follow [AGENTS.md](../AGENTS.md) for the main-only workflow, commit format and checks.

@@ -1,9 +1,8 @@
 # Inference runtime
 
 MindTrace uses llama.cpp's HTTP server. Existing servers are reused only when
-`GET /props` reports the exact requested model path. Missing, relative or
-mismatched paths fail closed. An external server is never terminated by
-MindTrace.
+`GET /props` reports the exact requested model path. If the path is missing, relative or different, the adapter rejects the request.
+MindTrace leaves externally started servers running.
 
 Managed servers are started with loopback binding. Runtime output is drained
 asynchronously into a bounded 64 KiB tail and attached to startup errors.

@@ -1,9 +1,8 @@
 # API and dashboard
 
-MindTrace exposes the application through a local FastAPI service. By default
-it binds to `127.0.0.1:8000`; OpenAPI documentation is available at
-`/api/v1/docs`. The Streamlit dashboard binds to `127.0.0.1:8501` and uses the
-API rather than opening the database or model files directly.
+The FastAPI service runs at `127.0.0.1:8000`, with interactive API docs at
+`/api/v1/docs`. The Streamlit dashboard runs at `127.0.0.1:8501`. It calls the
+API for data and actions; it does not open the database or model files.
 
 After configuring `.env`, run `uv run python scripts/start-local.py` to migrate
 and start the API, worker and dashboard together. Alternatively, apply migrations
@@ -60,10 +59,9 @@ Refresh is explicit, and lifecycle controls reflect the current API state.
 Streamlit's native light theme is configured in `.streamlit/config.toml`.
 The `mindtrace dashboard` launcher passes the same theme settings explicitly
 so installed wheels and launches from another directory also default to light,
-including when the operating system prefers dark appearance. Native widgets
-own their surfaces and interaction states. Editorial CSS controls the masthead,
-halftone ornament and rules; two narrow contrast adjustments keep multiselect
-chips and disabled buttons readable. Plotly uses an explicit light template.
+including when the operating system prefers dark appearance. Streamlit handles the widget colors and interaction states. Custom CSS adds
+the header, halftone pattern and borders, with contrast fixes for multiselect
+chips and disabled buttons. Plotly charts use an explicit light template.
 
 Visual acceptance on 2026-12-13 used an isolated synthetic experiment, the real
 API and dashboard on dedicated ports, and browser captures of all eight pages.

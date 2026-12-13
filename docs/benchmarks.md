@@ -1,6 +1,6 @@
 # Local benchmark observations
 
-Measured 2026-12-12 on Intel Core 5 210H, NVIDIA RTX 5050 Laptop GPU (8,151 MiB), driver 620.73.04, Fedora Linux kernel 7.3.7, Python 3.12.16. These are small exploratory measurements, not a model ranking or a general performance claim. The runs used `scripts/benchmark.py`, three measured samples after one warm-up, and local Qwen3VL-4B-Instruct Q4_K_M (2,497,281,664 bytes). The prompt asked for the Red Planet; context 1,024, maximum 16 tokens, temperature 0, top-p 1, seed 2026. The script used the completion endpoint rather than the chat template.
+Measured 2026-12-12 on Intel Core 5 210H, NVIDIA RTX 5050 Laptop GPU (8,151 MiB), driver 620.73.04, Fedora Linux kernel 7.3.7, Python 3.12.16. The sample is small and the CPU and CUDA builds differ, so these results are only a record of these local runs. The runs used `scripts/benchmark.py`, three measured samples after one warm-up, and local Qwen3VL-4B-Instruct Q4_K_M (2,497,281,664 bytes). The prompt asked for the Red Planet; context 1,024, maximum 16 tokens, temperature 0, top-p 1, seed 2026. The script used the completion endpoint rather than the chat template.
 
 | Measurement | CPU | CUDA |
 | --- | ---: | ---: |
