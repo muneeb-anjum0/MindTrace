@@ -1,1 +1,1 @@
-"""Streamlit presentation layer for the local MindTrace API."""
+"""React dashboard assets and same-origin FastAPI integration."""

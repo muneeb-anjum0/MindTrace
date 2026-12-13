@@ -20,3 +20,9 @@ runtime/
 
 # Local agent instructions
 /AGENTS.md
+
+# React dependencies and generated application bundle
+frontend/node_modules/
+frontend/playwright-report/
+frontend/test-results/
+src/mindtrace/dashboard/web/
