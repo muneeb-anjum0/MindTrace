@@ -23,6 +23,8 @@ erDiagram
     string specification_fingerprint
     string state
     int root_seed
+    string mutation_engine_version
+    string evaluator_version
   }
   PROMPT_VARIANTS {
     string id PK
@@ -45,6 +47,8 @@ erDiagram
     string task_id FK
     string request_id FK
     int attempt_number
+    string owner_id
+    string evaluator_version
     string state
   }
   EVALUATION_RESULTS {
@@ -53,6 +57,7 @@ erDiagram
     int response_id FK
     string outcome
     float score
+    string evaluator_version
   }
   EXPERIMENT_MANIFESTS {
     int id PK
@@ -131,3 +136,8 @@ create a separate execution for the same planned input. New runtime
 configuration rows link to one inference request and therefore to its
 execution attempt and experiment; legacy unlinked rows remain preserved but
 are not attributed to runs by timestamp.
+
+Methodology-version columns are nullable for older rows whose execution history
+cannot be established. Attempt owner IDs record lease ownership for new attempts;
+the owner migration can recover only a reliably assigned current legacy owner.
+Neither migration fills unknown historical provenance with a guessed version.

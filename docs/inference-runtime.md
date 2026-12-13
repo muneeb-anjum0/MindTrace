@@ -26,16 +26,18 @@ sequenceDiagram
   end
 ```
 
-Phase 1 supports chat-completion and completion endpoints, generation limits,
+The adapter supports chat-completion and completion endpoints, generation limits,
 sequential model lifecycle, timeouts and bounded readiness checks. Runtime
 version is recorded from `/props` build information, or from the executable's
 `--version` output when the adapter owns a live server process. It remains
 null if neither source is verified; an external server is never attributed the
 version of an unrelated local executable.
 
-Runtime verification findings are recorded in `docs/phases/phase-01.md`. CUDA 12.8
-prebuilt binaries are acceptable for NVIDIA Blackwell-class GPUs only when the
-CUDA 12 shared libraries and driver are compatible.
+Historical runtime verification is recorded in [Phase 1](phases/phase-01.md).
+The documented local CUDA smoke used a CUDA 12.8 bundle on an RTX 5050 Laptop
+GPU. Other native builds still need their own model, driver and shared-library
+compatibility checks. See [security](security.md) for the limits of the native
+provenance review.
 
 Run the opt-in real-model integration check with a local GGUF and runtime:
 

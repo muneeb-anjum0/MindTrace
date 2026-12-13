@@ -1,5 +1,10 @@
 # Phase 1 implementation report
 
+> Historical implementation record. Commands, measurements, versions and release
+> statements below describe their original checkpoints. See the current
+> [README](../../README.md) and [release record](../release-readiness.md) for usage
+> and supported scope.
+
 Status: complete for the implemented Phase 1 acceptance scope.
 
 ## Implemented

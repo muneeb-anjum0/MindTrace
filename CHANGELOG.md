@@ -80,3 +80,10 @@
 - Replace the failed dashboard draft with eight focused research workspaces, editorial composition, light scientific charts and full response panels.
 - Remove repeated global model and dataset sections from task pages, and preserve backend planning, idempotency and lifecycle behavior.
 - Cover workspace rendering and theme configuration with dashboard regression tests.
+
+## Unreleased: documentation polish
+
+- Expand the README with setup, architecture choices, all eight workspaces, the experiment pipeline, API routes, methodology, benchmarks and a documentation index.
+- Add lifecycle, recovery, analysis, replay and verification diagrams to the relevant guides.
+- Mark old dashboard captures and phase reports as historical, remove old dark captures from the README's main presentation, and record the blocked export of current light-theme screenshots.
+- Clarify that the repository currently has no declared license or separate contribution policy.

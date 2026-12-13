@@ -59,3 +59,43 @@ Generated responses and imported dataset content are treated as untrusted data
 and are never executed. API writes require same-origin requests when an Origin
 header is present, enforce request-size limits, return structured errors with
 request IDs, and rely on persistent idempotency keys for experiment submission.
+
+## Boundaries and tradeoffs
+
+The domain package contains state-transition rules and plain values. The
+experiments package prepares inputs, builds plans, orchestrates execution and
+reports results. Persistence owns SQLAlchemy records and transactions. The
+runtime adapter owns HTTP requests and processes it starts. API, CLI and
+dashboard code translate these operations into user-facing workflows.
+
+The API never performs experiment inference inline. It validates and persists
+work; the worker claims it separately. SQLite is sufficient for this supported
+single-user workload and avoids another local service. A singleton lease is a
+resource-management choice, not an implementation of distributed execution.
+
+Streamlit keeps research forms and result inspection in Python, but its widget
+behavior and canvas-based tables limit layout customization. FastAPI gives the
+UI a typed HTTP boundary. SQLAlchemy provides repository queries; Alembic is
+the only schema-upgrade mechanism. NumPy/SciPy handle the implemented
+case-level analysis, and Plotly presents the recorded values. The native
+llama.cpp runtime remains a separate, trusted dependency.
+
+## Verification pipeline
+
+```mermaid
+flowchart LR
+    Push[Push or pull request] --> Checkout[Checkout and install uv]
+    Checkout --> Python[Install Python 3.12]
+    Python --> Sync[Sync locked dependencies]
+    Sync --> Migration[Upgrade database and check schema drift]
+    Migration --> Quality[Ruff format, Ruff lint and strict Mypy]
+    Quality --> Tests[Portable tests and coverage threshold]
+    Tests --> Wheel[Build wheel]
+    Wheel --> Install[Install wheel in isolated environment]
+    Install --> Smoke[Run installed migration and CLI help]
+```
+
+The workflow uses generated fixtures and opt-in model tests. A green run checks
+the application and package workflow; it does not establish the performance or
+security of the separately installed native runtime. See the executable
+[CI workflow](../.github/workflows/ci.yml).

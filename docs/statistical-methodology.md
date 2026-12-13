@@ -119,3 +119,47 @@ the current runtime. Idempotent retries whose original mutation methodology is
 incompatible return a conflict rather than reconstructing a different plan.
 Analysis requires an observation for each planned task, including tasks without
 an evaluation, to prevent missing tasks from inflating group coverage.
+
+## Evaluation and analysis flow
+
+```mermaid
+flowchart TD
+    Response[Persisted model response] --> Evaluator[Case-specific evaluator and curated criteria]
+    Evaluator --> Outcomes[Correct, incorrect, ambiguous, unparseable or unsupported]
+    Failure[Execution failure without an outcome] --> Errors[Separate error counts]
+    Outcomes --> Coverage[All evaluated outcomes divided by planned tasks]
+    Outcomes --> Binary[Keep correct and incorrect for accuracy]
+    Binary --> Cluster[Average repetitions and settings within each case]
+    Cluster --> Accuracy[Mean across contributing cases]
+    Cluster --> Intervals[Case-bootstrap intervals where supported]
+    Binary --> Match[Match cases, settings, repetitions and seeds]
+    Match --> Differences[Aggregate paired differences by case]
+    Differences --> Tests[Exact sign tests and Holm adjustment]
+```
+
+In the serialized summary, `completed` means the count of binary evaluator
+outcomes. It is not the count of tasks whose execution state is `succeeded`.
+This naming is retained for compatibility. Always read it alongside `evaluated`,
+coverage, exclusions and task state.
+
+## Manifest and replay flow
+
+```mermaid
+flowchart LR
+    Plan[Saved specification, dataset and model fingerprints] --> Tasks[Exact prompt and seed schedule]
+    Tasks --> Execution[Attempt and response records]
+    Execution --> Terminal[Terminal experiment]
+    Terminal --> Manifest[Create or return immutable manifest]
+    Manifest --> Check{Replay checks pass?}
+    Check -->|unknown or incompatible methodology| Reject[Reject replay]
+    Check -->|dataset or model changed| Reject
+    Check -->|compatible inputs and methodology| Submit[Idempotent submission]
+    Submit --> New[Separate queued experiment]
+    Submit --> Existing[Same key and request returns existing experiment]
+```
+
+The replay API takes an experiment ID and its stored specification. It does not
+accept an arbitrary uploaded manifest as executable instructions. It requires
+a terminal source experiment and checks recorded versions and current model
+and dataset fingerprints. Replay still uses the current trusted runtime;
+recording seeds and inputs does not promise bit-identical generation.

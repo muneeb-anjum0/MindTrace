@@ -1,5 +1,10 @@
 # Phase 3 — Application API and dashboard
 
+> Historical implementation record. Commands, measurements, versions and release
+> statements below describe their original checkpoints. See the current
+> [README](../../README.md) and [release record](../release-readiness.md) for usage
+> and supported scope.
+
 ## Delivered
 
 - Added a versioned FastAPI application for health/readiness, system status,

@@ -1,11 +1,27 @@
-# Release readiness — MindTrace 0.1.0
+# Release readiness: MindTrace 0.1.0
 
-MindTrace is prepared for the supported single-user, trusted-local-model v0.1.0
-scope, subject to successful CI for the final commit. This is not a security
-certification. No release, tag or package has been published. Historical notes
-below record earlier checkpoints; the latest verification appears at the end.
+## Current documentation status
 
-## Recovery and progress
+Application verification at `d01fe19` passed for the supported single-user,
+trusted-local-model workflow. The final documentation milestone is **not
+complete**: eight current light-theme screenshots still need to be saved into
+the repository. Existing dark captures are preserved in the historical gallery
+and are no longer the README's main UI presentation. No release, tag or package
+has been published, and the repository has no declared license.
+
+The latest verified implementation suite passed 193 tests, skipped three opt-in
+model tests and reported 79.59% coverage against the 70% target.
+[Implementation CI](https://github.com/muneeb-anjum0/MindTrace/actions/runs/49096879724)
+passed. Documentation-only verification and final-commit CI are recorded after
+this pass. This is not a security certification; native binary provenance and
+CUDA RPC build configuration remain limited as described in [security](security.md).
+
+The sections below preserve earlier checkpoints and their then-current status.
+They are historical evidence, not a current list of unresolved implementation
+defects. The 73-file inventory is the completed audit's fixed inventory, not the
+number of files in the repository after later dashboard changes.
+
+## Historical recovery and progress
 
 | Requirement | Status | Evidence and remaining action |
 | --- | --- | --- |
@@ -185,4 +201,35 @@ screenshots remain labeled historical; browser acceptance captures were shown
 in the working session. Full portable verification passed 193 tests with three
 opt-in skips, 79.59% reported coverage against the 70% target; dashboard AppTest
 execution is not fully reflected in source coverage. Ruff, Mypy and builds
-passed. Final remote CI is verified after pushing the implementation.
+passed. The implementation CI run
+[49096879724](https://github.com/muneeb-anjum0/MindTrace/actions/runs/49096879724)
+passed for `d01fe19`.
+
+## Documentation verification: 2026-12-13
+
+This pass changes documentation only. The README now covers the eight current
+workspaces, setup, CLI/API workflows, architecture, methodology, measured
+benchmarks and the local trust boundary. Historical phase records and the seven
+original screenshot files are preserved. No license has been added.
+
+- All 12 Mermaid diagrams passed parser validation. They cover system and
+  execution architecture, API/worker/runtime interaction, both lifecycles,
+  entity relationships, recovery, evaluation/statistics, replay and CI.
+- All 63 local Markdown links, image references and anchors resolved across
+  the 18 Markdown files. Sixteen documented CLI command help pages succeeded;
+  endpoint names and methods were checked against the generated OpenAPI schema.
+- Ruff formatting and linting, strict Mypy, 193 portable tests and the 70%
+  coverage gate passed. Reported coverage was 79.59%; three real-model tests
+  were skipped because their opt-in model environment variables were unset.
+- Fresh migrations and Alembic schema drift checks passed. Source and wheel
+  builds passed. The wheel installed in a separate environment, imported from
+  site-packages, migrated a separate database and ran CLI help outside the
+  source checkout. No new CPU/CUDA timing or security scan is claimed.
+- The documentation milestone remains incomplete: eight current light-theme
+  image files still need to be saved and integrated. Browser security rejected
+  the attempted image-export route. The README links the explicitly historical
+  gallery rather than showing dark images as the redesigned interface.
+
+The final documentation commit's remote CI result is reported separately after
+push. No release tag, GitHub release or package publication is authorized by
+this documentation pass.
