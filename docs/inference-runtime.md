@@ -22,14 +22,16 @@ sequenceDiagram
     App->>Runtime: inference request
     Runtime-->>App: response and telemetry
   else identity missing or different
-    App-->>App: fail closed; do not stop external server
+    App-->>App: fail closed and leave external server running
   end
 ```
 
 Phase 1 supports chat-completion and completion endpoints, generation limits,
 sequential model lifecycle, timeouts and bounded readiness checks. Runtime
-version is recorded from `/props` build information or the executable's
-`--version` output; it remains null when neither reports a version.
+version is recorded from `/props` build information, or from the executable's
+`--version` output when the adapter owns a live server process. It remains
+null if neither source is verified; an external server is never attributed the
+version of an unrelated local executable.
 
 Runtime verification findings are recorded in `docs/phases/phase-01.md`. CUDA 12.8
 prebuilt binaries are acceptable for NVIDIA Blackwell-class GPUs only when the

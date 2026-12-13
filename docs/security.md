@@ -32,6 +32,11 @@ checked again before execution.
 
 ## Dependency advisory review
 
+On 2026-12-13, `pip-audit` checked the pinned dependency export including
+production, development and optional CUDA Python dependencies and reported no
+known vulnerabilities. This result is time-specific and does not cover native
+llama.cpp executables or model files.
+
 On 2026-12-12, an audit of the locked production, development and optional CUDA
 Python dependencies found PYSEC-2026-1845 in the then-locked pytest 8.4.2;
 pytest was upgraded to 9.2.0 and the repeat scan reported no known advisories.
