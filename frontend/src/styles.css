@@ -448,19 +448,25 @@ input[type="checkbox"] {
   white-space: nowrap;
 }
 .question-options {
-  border: 1px solid var(--line);
-  border-radius: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
   max-height: 345px;
   overflow: auto;
-  padding: 0 15px;
-  background: #fffefa;
 }
 .question-option {
-  border-bottom: 1px solid #e7ebdd;
-  padding: 15px 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 8px;
+  border: 1px solid var(--line);
+  background: #fffefa;
+  border-radius: 12px;
+  padding: 10px 12px;
 }
-.question-option:last-child {
-  border-bottom: 0;
+.question-option.selected {
+  background: #edf4e2;
+  border-color: #92aa79;
 }
 .question-option > label {
   display: flex;
@@ -477,12 +483,22 @@ input[type="checkbox"] {
   line-height: 1.6;
 }
 .question-option > details {
+  font-size: 12px;
+}
+.question-option:has(details[open]) {
+  grid-template-columns: minmax(0, 1fr);
+}
+.question-option details[open] {
   padding-left: 27px;
-  margin-top: 8px;
 }
 .question-option summary {
   font-size: 11px;
-  color: #597046;
+  color: #36542f;
+  list-style: none;
+  padding: 6px 9px;
+  border: 1px solid #dce3cf;
+  border-radius: 8px;
+  background: #f6f8ef;
 }
 .question-option details p {
   font-size: 12px;
@@ -535,7 +551,7 @@ details[open] > summary {
 .variation-grid {
   display: grid;
   grid-template-columns: repeat(2, 1fr);
-  gap: 11px;
+  gap: 8px;
   margin-top: 15px;
 }
 .variation {
@@ -984,7 +1000,7 @@ progress::-moz-progress-bar {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 16px;
+  padding: 10px 12px;
   list-style: none;
 }
 .response > summary > div {
@@ -1002,15 +1018,15 @@ progress::-moz-progress-bar {
   overflow-wrap: anywhere;
 }
 .response > summary:after {
-  content: "+";
-  font-size: 18px;
+  content: "Details";
+  font-size: 11px;
   color: #627b4b;
 }
 .response[open] > summary {
   margin-bottom: 0;
 }
 .response[open] > summary:after {
-  content: "−";
+  content: "Close";
 }
 .question-number {
   width: 29px;
@@ -1088,13 +1104,13 @@ progress::-moz-progress-bar {
   margin-left: auto;
 }
 .result-section > summary:after {
-  content: "+";
-  font-size: 20px;
+  content: "Details";
+  font-size: 11px;
   font-weight: 400;
   color: #5c7543;
 }
 .result-section[open] > summary:after {
-  content: "−";
+  content: "Close";
 }
 .analysis-row {
   display: grid;
@@ -1633,8 +1649,8 @@ td small {
 }
 .run-cards {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 12px;
+  grid-template-columns: 1fr;
+  gap: 8px;
 }
 .run-card {
   border: 1px solid #dce3cf;
@@ -1643,19 +1659,22 @@ td small {
   min-width: 0;
   overflow: hidden;
   display: flex;
-  flex-direction: column;
+  align-items: center;
 }
 .run-card.selected {
   background: #edf4e2;
   border-color: #92aa79;
 }
 .run-card-open {
-  display: block;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
   width: 100%;
   text-align: left;
   border: 0;
   background: transparent;
-  padding: 15px 16px 10px;
+  padding: 10px 12px;
   flex: 1;
   color: #2b3526;
 }
@@ -1668,6 +1687,14 @@ td small {
   background: transparent;
   opacity: 1;
 }
+.run-card-title {
+  flex: 1;
+  min-width: 0;
+}
+.run-card-view {
+  font-size: 11px;
+  color: #36542f;
+}
 .run-card-open strong {
   display: block;
   font-size: 13px;
@@ -1679,7 +1706,7 @@ td small {
 .run-card-open small {
   display: block;
   font-size: 11px;
-  margin: 7px 0 12px;
+  margin: 4px 0 0;
 }
 .run-card-open .status {
   font-size: 10px;
@@ -1687,7 +1714,7 @@ td small {
 .run-card-actions {
   display: flex;
   justify-content: flex-end;
-  padding: 0 16px 11px;
+  padding: 0 10px 0 0;
 }
 .run-card-actions button {
   font-size: 11px;
@@ -1769,5 +1796,21 @@ td small {
   }
   .parallel-limit > details[open] {
     width: 100%;
+  }
+}
+
+@media (max-width: 600px) {
+  .run-card-open {
+    flex-wrap: wrap;
+    gap: 6px 10px;
+  }
+  .run-card-title {
+    flex-basis: 100%;
+  }
+  .run-card-open .status {
+    padding: 4px 6px;
+  }
+  .run-card-view {
+    margin-left: auto;
   }
 }

@@ -369,7 +369,7 @@ export function App() {
                   className="button secondary"
                   onClick={() => setStep(prepared ? 3 : 0)}
                 >
-                  {prepared ? "Back" : "New experiment"}
+                  {prepared ? "Back" : "Back to setup"}
                 </button>
                 <button
                   className="button primary"
