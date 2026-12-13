@@ -10,6 +10,10 @@ Evaluators use task-specific curated criteria. Numeric answers are parsed as
 finite decimals and compared with the configured non-negative tolerance;
 multiple distinct numeric values, negated answers, and unresolved mentions
 remain ambiguous rather than being scored as correct by substring matching.
+For example, `18 - 9 = 9` is ambiguous because the evaluator does not parse
+arithmetic workings; an isolated `9` is accepted for that case. This can
+exclude correct reasoning from accuracy. Some paraphrased false-premise
+rejections may also be ambiguous when they do not match the curated criteria.
 Lexical alternatives must be curated in the dataset. Changes to evaluator
 behavior increment the evaluator version recorded in new manifests.
 
@@ -37,6 +41,9 @@ scores with replacement (2,000 bootstrap replicates). The random stream is
 derived from a stable digest of the comparison key. An interval is `null` when
 fewer than two cases contribute; a one-case interval would imply unsupported
 precision.
+With only two or a few cases, percentile bootstrap intervals can be degenerate
+(for example, 1 to 1 when all observed outcomes are correct) and should not be
+interpreted as certainty about performance on other cases.
 
 Baseline-versus-mutation comparisons are matched on model, case, repetition,
 generation fingerprint, and inference seed. Cross-model comparisons are

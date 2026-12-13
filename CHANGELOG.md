@@ -1,6 +1,9 @@
 # Changelog
 
-## Unreleased — engineering audit
+## 0.1.0 — release preparation (unpublished)
+
+- Prepare release documentation and integrate seven existing dashboard captures.
+- Add regression checks for arithmetic ambiguity, false-premise ambiguity and replay idempotency; evaluation rules and historical results are unchanged.
 
 - Allow cancellation from the paused dashboard state.
 - Link direct-inference runtime configuration to its request without claiming unverified device use.

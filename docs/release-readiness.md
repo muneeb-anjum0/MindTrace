@@ -1,6 +1,9 @@
-# Release readiness — acceptance audit in progress
+# Release readiness — MindTrace 0.1.0
 
-MindTrace is **not yet release-ready**. This is a resumable audit record, not a certification of the entire repository. Historical phase reports describe earlier work and must not be treated as verification of the current working tree.
+MindTrace is prepared for the supported single-user, trusted-local-model v0.1.0
+scope, subject to successful CI for the final commit. This is not a security
+certification. No release, tag or package has been published. Historical notes
+below record earlier checkpoints; the latest verification appears at the end.
 
 ## Recovery and progress
 
@@ -15,12 +18,15 @@ MindTrace is **not yet release-ready**. This is a resumable audit record, not a 
 | Benchmarks | Partially implemented | `scripts/benchmark.py` ran successfully using synthetic fixtures (5 samples, 1 warmup). Median in-process health request 1.215 ms, six-task planning 1.288 ms, queue claim 2.399 ms, JSON export 3.646 ms. These are small local application-overhead samples, not inference benchmarks. See `docs/benchmarks.md` for three-sample CPU and CUDA runs and limitations; separate synthetic persistence and expired-lease recovery timings are now documented; end-to-end crash recovery is not benchmarked. |
 | Real-model verification | Verified as smoke tests | Qwen CPU and CUDA requests passed; a separate eight-task matched Qwen/Gemma CPU comparison, dashboard run and executed replay passed. The CUDA binary requires its runtime and NVIDIA library directories on `LD_LIBRARY_PATH`. These checks are not model-quality benchmarks. |
 | Migration and packaging | Verified at `5f940ca` | Fresh SQLite upgrade and `alembic check` passed. Source distribution and wheel built; isolated wheel installation, CLI startup, latest migration and bundled 48-case dataset passed. |
-| Architecture and complete source review | Partially implemented | All 73 listed inventory entries have been directly inspected; documentation reconciliation and release assets remain incomplete. |
-| Documentation and release verification | Partially implemented | Reconcile all documents, screenshots, startup instructions, benchmarks and limitations with observed behavior. Run final checks and verify remote CI. |
-| Publication | Blocked | Commit independently verified coherent milestones after reviewing changes; complete final verification before the release claim. No public release or registry publication is authorized. |
+| Architecture and complete source review | Reviewed | All 73 listed inventory entries have been directly inspected. |
+| Documentation and release verification | Prepared | Seven supplied dashboard images are integrated and documented. Final local checks are recorded below; final-commit CI must pass. |
+| Publication | Not authorized | Release notes are a draft. No public release, tag or registry publication is authorized. |
 | Out-of-scope features | Intentionally excluded | Phase 4, cloud inference, paid services, multi-user infrastructure and other exclusions in the handover. |
 
 ## Session notes
+
+The following continuation notes are historical and may describe conditions
+that were resolved later; they are retained as an audit trail.
 
 - `uv sync --locked` removed four previously installed optional NVIDIA Python packages because the CUDA extra was not selected. The CUDA extra was subsequently restored; verify the actual llama.cpp runtime independently.
 - Audit-stage score correction applies to new evaluations; existing persisted records were not rewritten. Evaluator version 1.1.0 is part of the pre-existing uncommitted audit changes. Historical results and manifests need conservative provenance handling.
@@ -156,3 +162,12 @@ Status records direct inspection during the continuation, not coverage or certif
 - On an isolated database and ports, manual dashboard interaction verified discovery, a one-case plan and submission, queued progress, pause, resume, cancellation, results display, statistics, JSON export preparation and replay submission. An earlier isolated real-model dashboard session verified inference and replay execution, and dataset validation/import including invalid input. Automated AppTest coverage exercises discovery, planning, submission, replay, lifecycle controls and export errors with a fake API. The inherited cropped screenshots remain untracked; no replacement release screenshots have been accepted.
 - Latest portable verification: 182 passed, 3 opt-in model tests skipped, 82% coverage; Ruff, Mypy, fresh migration, schema drift check and source/wheel builds passed. Dashboard coverage remains unreported because its tests execute in a separate Streamlit environment.
 - Release documentation continuation: README architecture, execution, methodology, startup, API, measurements and trust boundary were reconciled; the Phase 3 report now distinguishes code pushes from publishing a release. The inherited screenshots were visually inspected and remain untracked: they are cropped and show incidental identifiers. No replacement images have been accepted; screenshot capture into repository files remains outstanding, so the release decision remains not ready.
+
+## 2026-12-13 release preparation
+
+- Seven newly supplied dashboard screenshots were inspected, retained without image modification, renamed to lowercase kebab-case and integrated into the README and screenshot guide. The captures show a historical experiment; its GPU label reflects an old configuration-based inference and is not evidence of offload.
+- 184 portable tests passed, 3 opt-in real-model tests skipped, 81.94% coverage against the 70% CI threshold. Ruff and strict Mypy passed. Focused tests cover arithmetic ambiguity, false-premise ambiguity, matched analysis, replay idempotency, worker interruption and cancellation. No evaluator rules or historical results were changed.
+- A fresh Qwen CPU experiment passed. Previous CUDA real-model and GPU-memory-attribution evidence is retained in `docs/benchmarks.md`; it was not re-run for documentation and test-only changes.
+- Fresh migration and schema check, source and wheel builds, isolated wheel install and migration, CLI help and API liveness passed. The actual dashboard was launched on an isolated port. Local Markdown file and image links resolved.
+- `pip-audit` on exported locked production, development and optional CUDA Python dependencies reported no known vulnerabilities. It does not verify native llama.cpp binaries; trusted local GGUFs and loopback-only services remain the supported boundary.
+- All five current README and top-level documentation Mermaid diagrams passed parser validation after correcting a sequence-diagram syntax error. Native runtime documentation now accurately limits executable-version fallback to adapter-owned live processes.
