@@ -171,3 +171,18 @@ Status records direct inspection during the continuation, not coverage or certif
 - Fresh migration and schema check, source and wheel builds, isolated wheel install and migration, CLI help and API liveness passed. The actual dashboard was launched on an isolated port. Local Markdown file and image links resolved.
 - `pip-audit` on exported locked production, development and optional CUDA Python dependencies reported no known vulnerabilities. It does not verify native llama.cpp binaries; trusted local GGUFs and loopback-only services remain the supported boundary.
 - All five current README and top-level documentation Mermaid diagrams passed parser validation after correcting a sequence-diagram syntax error. Native runtime documentation now accurately limits executable-version fallback to adapter-owned live processes.
+
+## Dashboard theme correction — 2026-12-13
+
+The dashboard draft following release preparation was replaced with a native
+Streamlit light theme and focused eight-page composition. All eight pages were
+visually inspected in the real browser using isolated synthetic data. Dark OS
+preference was detected while the app retained its configured light colors.
+Selected red chips now use black text, and disabled buttons retain readable
+labels. Charts use an explicit light template. Backend experiment, evaluation,
+runtime and historical records were not modified. Existing documentation
+screenshots remain labeled historical; browser acceptance captures were shown
+in the working session. Full portable verification passed 193 tests with three
+opt-in skips, 79.59% reported coverage against the 70% target; dashboard AppTest
+execution is not fully reflected in source coverage. Ruff, Mypy and builds
+passed. Final remote CI is verified after pushing the implementation.

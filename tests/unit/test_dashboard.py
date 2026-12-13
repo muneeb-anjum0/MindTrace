@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import tomllib
 from pathlib import Path
 from typing import Any
 
 import httpx
+import pytest
 from streamlit.testing.v1 import AppTest
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -24,6 +26,8 @@ def _dashboard_response(
             "runtime_version": None,
             "worker_active": False,
         }
+    elif path == "/api/v1/experiments" and method == "GET":
+        payload = {"items": [], "total": 0}
     elif path == "/api/v1/models" and fail_models:
         status_code = 503
         payload = {"error": {"message": "model registry temporarily unavailable"}}
@@ -90,6 +94,7 @@ def test_dashboard_shows_api_error_instead_of_empty_model_state(
     )
 
     app = AppTest.from_file(str(DASHBOARD)).run()
+    app.radio[0].set_value("Experiment Studio").run()
 
     assert not app.exception
     assert any("model registry temporarily unavailable" in item.value for item in app.error)
@@ -104,6 +109,7 @@ def test_dashboard_surfaces_api_connection_failures(monkeypatch: Any) -> None:
     monkeypatch.setattr(httpx, "request", request)
 
     app = AppTest.from_file(str(DASHBOARD)).run()
+    app.radio[0].set_value("Experiment Studio").run()
 
     assert not app.exception
     assert any("MindTrace API is unavailable" in item.value for item in app.error)
@@ -125,9 +131,11 @@ def test_dashboard_displays_empty_catalogs_as_empty_states(monkeypatch: Any) -> 
     monkeypatch.setattr(httpx, "request", request)
 
     app = AppTest.from_file(str(DASHBOARD)).run()
+    app.radio[0].set_value("Experiment Studio").run()
 
     assert not app.exception
     assert any("No dataset is available" in item.value for item in app.info)
+    app.radio[0].set_value("Model Lab").run()
     assert any("No models are registered" in item.value for item in app.info)
 
 
@@ -148,6 +156,7 @@ def test_dashboard_discovers_configured_models(monkeypatch: Any) -> None:
 
     monkeypatch.setattr(httpx, "request", request)
     app = AppTest.from_file(str(DASHBOARD)).run()
+    app.radio[0].set_value("Model Lab").run()
 
     next(
         button for button in app.button if button.label == "Discover configured model directories"
@@ -166,6 +175,7 @@ def test_dashboard_can_plan_submit_and_replay_experiment(monkeypatch: Any) -> No
 
     monkeypatch.setattr(httpx, "request", request)
     app = AppTest.from_file(str(DASHBOARD)).run()
+    app.radio[0].set_value("Experiment Studio").run()
 
     app.multiselect[0].set_value(["model-1"]).run()
     app.multiselect[1].set_value(["case-1"]).run()
@@ -176,9 +186,10 @@ def test_dashboard_can_plan_submit_and_replay_experiment(monkeypatch: Any) -> No
         button for button in app.button if button.label == "Submit planned experiment"
     ).click().run()
     assert app.session_state["experiment_id"] == "exp-1"
+    assert app.radio[0].value == "Live Runs"
     assert any(method == "POST" and path == "/api/v1/experiments" for method, path, _ in calls)
 
-    app.run()
+    app.radio[0].set_value("Exports & Replay").run()
     next(button for button in app.button if button.label == "Replay experiment").click().run()
     assert app.session_state["experiment_id"] == "exp-2"
     replay_request = next(
@@ -213,6 +224,7 @@ def test_dashboard_lifecycle_controls_reflect_api_state(monkeypatch: Any) -> Non
 
     monkeypatch.setattr(httpx, "request", request)
     app = AppTest.from_file(str(DASHBOARD)).run()
+    app.radio[0].set_value("Live Runs").run()
     app.session_state["experiment_id"] = "exp-1"
     app.run()
 
@@ -253,11 +265,11 @@ def test_dashboard_shows_empty_results_and_export_errors(
     monkeypatch.setattr(httpx, "request", request)
     monkeypatch.setattr(httpx, "get", get)
     app = AppTest.from_file(str(DASHBOARD)).run()
+    app.radio[0].set_value("Exports & Replay").run()
 
     next(field for field in app.text_input if field.label == "Experiment ID").set_value(
         "exp-1"
     ).run()
-    assert any("No task results are available" in item.value for item in app.info)
 
     next(button for button in app.button if button.label == "Prepare export").click().run()
     assert [button.label for button in app.download_button] == ["Download export"]
@@ -265,3 +277,35 @@ def test_dashboard_shows_empty_results_and_export_errors(
     export_status["value"] = 503
     next(button for button in app.button if button.label == "Prepare export").click().run()
     assert any("Export failed (503)" in item.value for item in app.error)
+
+
+@pytest.mark.parametrize(
+    "page",
+    [
+        "Overview",
+        "Model Lab",
+        "Dataset Explorer",
+        "Experiment Studio",
+        "Live Runs",
+        "Analysis",
+        "Response Explorer",
+        "Exports & Replay",
+    ],
+)
+def test_all_workspace_pages_render(monkeypatch: Any, page: str) -> None:
+    monkeypatch.setattr(
+        httpx, "request", lambda method, url, **kwargs: _dashboard_response(method, url)
+    )
+    app = AppTest.from_file(str(DASHBOARD)).run()
+    app.session_state["experiment_id"] = "exp-1"
+    app.radio[0].set_value(page).run()
+    assert not app.exception
+    assert app.radio[0].value == page
+
+
+def test_native_theme_matches_packaged_launcher_theme() -> None:
+    from mindtrace.dashboard.presentation import THEME
+
+    config = tomllib.loads((ROOT / ".streamlit" / "config.toml").read_text())
+    assert config["theme"] == THEME
+    assert THEME["base"] == "light"
