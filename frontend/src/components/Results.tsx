@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { download, post, request } from "../api";
 import type {
@@ -43,9 +43,17 @@ export function Results({
     queryKey: ["experiment", id],
     queryFn: ({ signal }) => request<Experiment>(base, { signal }),
     refetchInterval: (q) =>
-      q.state.data && terminal(q.state.data.state) ? false : 4000,
+      q.state.data && terminal(q.state.data.state) ? false : 1000,
   });
   const run = runQuery.data;
+  const finished = !!run && terminal(run.state);
+  useEffect(() => {
+    if (finished)
+      for (const key of ["results", "analysis", "events", "experiments"])
+        void client.invalidateQueries({
+          queryKey: key === "experiments" ? [key] : [key, id],
+        });
+  }, [finished, id, client]);
   const results = useQuery({
     queryKey: ["results", id, offset, outcome, model],
     queryFn: ({ signal }) =>
@@ -54,7 +62,7 @@ export function Results({
         { signal },
       ),
     enabled: !!run,
-    refetchInterval: run && !terminal(run.state) ? 5000 : false,
+    refetchInterval: run && !terminal(run.state) ? 2000 : false,
   });
   const stats = useQuery({
     queryKey: ["analysis", id],
@@ -137,26 +145,23 @@ export function Results({
           Refresh
         </button>
       </div>
-      {run.parallel_limit != null && (
-        <div
-          className="parallel-limit"
-          title={run.scheduling_reason || "Adaptive request limit"}
-        >
-          Up to {run.parallel_limit} running at once{" "}
-          <details>
-            <summary>Why?</summary>
-            <small>{run.scheduling_reason}</small>
-          </details>
-        </div>
-      )}
       <div className="run-progress">
-        <progress
-          max={1}
-          value={run.progress}
+        <div
+          className="pixel-track"
+          role="progressbar"
           aria-label="Experiment progress"
-        />
-        <strong>
-          {Math.round(run.progress * run.planned_tasks)} / {run.planned_tasks}{" "}
+          aria-valuemin={0}
+          aria-valuemax={run.planned_tasks}
+          aria-valuenow={Math.round(run.progress * run.planned_tasks)}
+        >
+          <div
+            className="pixel-fill"
+            style={{ width: run.progress * 100 + "%" }}
+          />
+        </div>
+        <strong aria-live="polite">
+          {Math.round(run.progress * 100)}% ·{" "}
+          {Math.round(run.progress * run.planned_tasks)} of {run.planned_tasks}{" "}
           finished
         </strong>
       </div>
@@ -233,6 +238,12 @@ export function Results({
             </div>
           </div>
         </div>
+      )}
+      {run.parallel_limit != null && (
+        <details className="capacity">
+          <summary>Run details</summary>Up to {run.parallel_limit} at once.{" "}
+          {run.scheduling_reason}
+        </details>
       )}
       <div className="answers-heading">
         <h3>Answers</h3>

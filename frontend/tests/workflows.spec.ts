@@ -455,6 +455,7 @@ test("run cards disable deletion for active runs", async ({ page }) => {
   await setup(page, { state: "running" });
   await page.goto("/");
   await page.getByRole("button", { name: "Results", exact: true }).click();
+  await page.getByRole("button", { name: "View past runs" }).click();
   await expect(
     page.getByRole("button", { name: /Open UI test fixture/ }),
   ).toBeVisible();
@@ -493,6 +494,7 @@ test("deleted run cards can be restored from Trash", async ({ page }) => {
   });
   await page.goto("/");
   await page.getByRole("button", { name: "Results", exact: true }).click();
+  await page.getByRole("button", { name: "View past runs" }).click();
   await page.getByRole("button", { name: "Delete UI test fixture" }).click();
   await page.getByRole("button", { name: "Delete run", exact: true }).click();
   await expect(
@@ -510,4 +512,33 @@ test("deleted run cards can be restored from Trash", async ({ page }) => {
   await expect(
     page.getByRole("button", { name: /Open UI test fixture/ }),
   ).toBeVisible();
+});
+
+test("live progress fetches the final answer without a manual refresh", async ({
+  page,
+}) => {
+  await setup(page);
+  let done = false;
+  await page.route("**/api/v1/experiments/run-1", (route) =>
+    route.fulfill({
+      json: done
+        ? run
+        : {
+            ...run,
+            state: "running",
+            progress: 0,
+            task_states: { running: 1 },
+          },
+    }),
+  );
+  await page.route("**/api/v1/experiments/run-1/results?*", (route) =>
+    done ? route.fallback() : route.fulfill({ json: { items: [], total: 0 } }),
+  );
+  await page.goto("/?experiment=run-1");
+  const progress = page.getByRole("progressbar");
+  await expect(progress).toHaveAttribute("aria-valuenow", "0");
+  await expect(page.getByText("No answers in this view")).toBeVisible();
+  done = true;
+  await expect(progress).toHaveAttribute("aria-valuenow", "1");
+  await expect(page.locator(".response>summary")).toBeVisible();
 });
