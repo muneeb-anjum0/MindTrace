@@ -17,7 +17,7 @@ import { RunHistory } from "./components/RunHistory";
 import { ErrorNotice, human, Loading } from "./components/ui";
 const initial: Specification = {
   spec_version: 1,
-  name: "",
+  name: "Quick test",
   dataset_id: "",
   dataset_version: "",
   case_ids: [],
@@ -69,7 +69,7 @@ export function App() {
     queryKey: ["dataset", dataset?.dataset_id, dataset?.version],
     queryFn: ({ signal }) =>
       datasetCases(dataset!.dataset_id, dataset!.version, signal),
-    enabled: !!dataset && step >= 1,
+    enabled: !!dataset,
   });
   const review = useMutation({
     mutationFn: (payload: PlanRequest) =>
@@ -112,12 +112,6 @@ export function App() {
   }
   const id = selected || history.data?.[0]?.experiment_id || "";
   const busy = review.isPending || submit.isPending;
-  const canGo = (n: number) =>
-    n === 0 ||
-    (n === 1 && draft.model_ids.length > 0) ||
-    (n === 2 && draft.model_ids.length > 0 && draft.case_ids.length > 0) ||
-    (n === 3 && prepared !== null) ||
-    n === 4;
   useEffect(() => {
     document.getElementById("step-title")?.focus();
     window.scrollTo({ top: 0, behavior: "auto" });
@@ -139,14 +133,18 @@ export function App() {
           MindTrace
         </a>
         <nav aria-label="Experiment steps">
-          {names.map((name, n) => (
+          {[0, 4].map((n) => (
             <button
-              key={name}
-              disabled={!canGo(n) || busy}
-              aria-current={step === n ? "step" : undefined}
-              onClick={() => setStep(n)}
+              key={n}
+              disabled={busy}
+              aria-current={(step === 4 ? 4 : 0) === n ? "page" : undefined}
+              onClick={() => {
+                setStep(n);
+                setTrash(false);
+                if (!n) window.history.replaceState(null, "", "/");
+              }}
             >
-              {name}
+              {n ? "Results" : "New test"}
             </button>
           ))}
         </nav>
@@ -154,71 +152,39 @@ export function App() {
       <main className={`workspace step-${step}`}>
         <section className="step-card">
           <div className="step-heading">
-            <small>STEP {step + 1} OF 5</small>
             <h1 id="step-title" tabIndex={-1}>
-              {step === 0
-                ? "Choose a model"
-                : step === 1
-                  ? "Choose questions"
-                  : names[step]}
+              {step === 4 ? "Results" : step === 3 ? "Run" : "Test your models"}
             </h1>
+            {step === 0 && (
+              <p>Pick models and questions to compare their answers.</p>
+            )}
           </div>
           {step === 0 && (
             <>
-              <ModelStep
-                models={models.data || []}
-                loading={models.isPending}
-                error={models.error}
-                draft={draft}
-                change={change}
-              />
-              <div className="step-actions">
-                <small>
-                  {draft.model_ids.length
-                    ? `${draft.model_ids.length} selected`
-                    : "Select a model to continue."}
-                </small>
-                <button
-                  className="button primary"
-                  disabled={!draft.model_ids.length || models.isError}
-                  onClick={() => setStep(1)}
-                >
-                  Next
-                </button>
-              </div>
-            </>
-          )}
-          {step === 1 && (
-            <>
-              <QuestionStep
-                datasets={datasets.data || []}
-                dataset={dataset}
-                questions={questions.data}
-                loading={datasets.isPending || questions.isPending}
-                error={datasets.error || questions.error}
-                draft={draft}
-                change={change}
-              />
-              <div className="step-actions">
-                <button className="button secondary" onClick={() => setStep(0)}>
-                  Back
-                </button>
-                <button
-                  className="button primary"
-                  disabled={
-                    !draft.case_ids.length ||
-                    !questions.data ||
-                    questions.isError
-                  }
-                  onClick={() => setStep(2)}
-                >
-                  Next
-                </button>
-              </div>
-            </>
-          )}
-          {step === 2 && (
-            <>
+              <div className="picker-grid">
+                <section>
+                  <h2>Choose a model</h2>
+                  <ModelStep
+                    models={models.data || []}
+                    loading={models.isPending}
+                    error={models.error}
+                    draft={draft}
+                    change={change}
+                  />
+                </section>
+                <section>
+                  <h2>Choose questions</h2>{" "}
+                  <QuestionStep
+                    datasets={datasets.data || []}
+                    dataset={dataset}
+                    questions={questions.data}
+                    loading={datasets.isPending || questions.isPending}
+                    error={datasets.error || questions.error}
+                    draft={draft}
+                    change={change}
+                  />
+                </section>
+              </div>{" "}
               <ErrorNotice error={review.error} />
               <ExperimentForm
                 draft={draft}
@@ -242,7 +208,13 @@ export function App() {
                     });
                 }}
                 pending={review.isPending}
-                back={() => setStep(1)}
+                ready={
+                  !!draft.model_ids.length &&
+                  !!draft.case_ids.length &&
+                  !!questions.data &&
+                  !questions.isError &&
+                  !models.isError
+                }
               />
             </>
           )}
@@ -311,7 +283,7 @@ export function App() {
                 <button
                   className="button secondary"
                   disabled={busy}
-                  onClick={() => setStep(2)}
+                  onClick={() => setStep(0)}
                 >
                   Back
                 </button>
@@ -376,7 +348,7 @@ export function App() {
                   onClick={() => {
                     change({
                       ...initial,
-                      name: "",
+                      name: "Quick test",
                       model_ids: [...draft.model_ids],
                     });
                     setStep(0);
@@ -388,30 +360,6 @@ export function App() {
             </>
           )}
         </section>
-        {step !== 4 && (
-          <div className="workspace-footer">
-            {history.data?.length ? (
-              <button className="text-button" onClick={() => setStep(4)}>
-                Past runs ({history.data.length})
-              </button>
-            ) : (
-              <span />
-            )}
-            <details className="help-inline">
-              <summary>Help</summary>
-              <p>
-                Set <code>MINDTRACE_MODEL_DIRS</code> and{" "}
-                <code>MINDTRACE_LLAMA_SERVER_BINARY</code> in your local{" "}
-                <code>.env</code>. Start the worker with{" "}
-                <code>uv run mindtrace worker start</code>. Services must stay
-                on localhost.
-              </p>
-              <a href="/api/v1/docs" target="_blank" rel="noreferrer">
-                API reference
-              </a>
-            </details>
-          </div>
-        )}
       </main>
     </>
   );

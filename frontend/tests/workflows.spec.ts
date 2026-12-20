@@ -158,11 +158,9 @@ async function setup(
 }
 async function pickModel(page: Page) {
   await page.getByRole("checkbox", { name: /Local test fixture/ }).check();
-  await page.getByRole("button", { name: "Next", exact: true }).click();
 }
 async function pickQuestions(page: Page) {
   await page.getByRole("checkbox", { name: /What is 18 minus 9/ }).check();
-  await page.getByRole("button", { name: "Next", exact: true }).click();
 }
 async function openResults(page: Page) {
   await page
@@ -170,28 +168,27 @@ async function openResults(page: Page) {
     .getByRole("button", { name: "Results", exact: true })
     .click();
 }
-test("only one step is shown, Next is gated and Back preserves selections", async ({
-  page,
-}) => {
+test("setup gates review and preserves both selections", async ({ page }) => {
   await setup(page);
   await page.goto("/");
   await expect(
     page.getByRole("heading", { name: "Choose a model", exact: true }),
   ).toBeVisible();
   await expect(
-    page.getByRole("button", { name: "Next", exact: true }),
+    page.getByRole("button", { name: "Review test", exact: true }),
   ).toBeDisabled();
   await expect(page.locator(".top-dock svg")).toHaveCount(0);
   await expect(page.locator("aside")).toHaveCount(0);
-  await expect(page.getByLabel("Experiment name")).toHaveCount(0);
+  await expect(page.getByLabel("Experiment name")).toBeHidden();
   await pickModel(page);
   await expect(
     page.getByRole("heading", { name: "Choose questions", exact: true }),
   ).toBeVisible();
   await expect(
-    page.getByRole("button", { name: "Next", exact: true }),
+    page.getByRole("button", { name: "Review test", exact: true }),
   ).toBeDisabled();
-  await page.getByRole("button", { name: "Back", exact: true }).click();
+  await pickQuestions(page);
+  await expect(page.getByRole("button", { name: "Review test" })).toBeEnabled();
   await expect(
     page.getByRole("checkbox", { name: /Local test fixture/ }),
   ).toBeChecked();
@@ -220,7 +217,7 @@ test("an empty model list blocks Next", async ({ page }) => {
     page.getByRole("heading", { name: "No models found" }),
   ).toBeVisible();
   await expect(
-    page.getByRole("button", { name: "Next", exact: true }),
+    page.getByRole("button", { name: "Review test", exact: true }),
   ).toBeDisabled();
 });
 test("Run submits the reviewed snapshot and preserves its key through failure and Back", async ({
@@ -257,17 +254,18 @@ test("Run submits the reviewed snapshot and preserves its key through failure an
   await page.goto("/");
   await pickModel(page);
   await pickQuestions(page);
+  await page.getByText("Run settings", { exact: true }).click();
   await page
     .getByLabel("Experiment name", { exact: true })
     .fill("My first test");
-  await page.getByRole("button", { name: "Next", exact: true }).click();
+  await page.getByRole("button", { name: "Review test", exact: true }).click();
   await expect(
     page.getByRole("heading", { name: "Run", exact: true }),
   ).toBeVisible();
   await page.getByRole("button", { name: "Start run", exact: true }).click();
   await expect(page.getByRole("alert")).toContainText("Cannot reach MindTrace");
   await page.getByRole("button", { name: "Back", exact: true }).click();
-  await page.getByRole("button", { name: "Next", exact: true }).click();
+  await page.getByRole("button", { name: "Review test", exact: true }).click();
   await page.getByRole("button", { name: "Start run", exact: true }).click();
   await expect(page).toHaveURL(/\?experiment=run-1$/);
   await expect(
@@ -372,7 +370,7 @@ test("changed dataset imports require validation again", async ({ page }) => {
     page.getByRole("button", { name: "Import questions" }),
   ).toBeDisabled();
 });
-test("steps stay light, respect reduced motion, pass AA checks and fit mobile", async ({
+test("steps stay dark, respect reduced motion, pass AA checks and fit mobile", async ({
   page,
 }) => {
   await setup(page);
@@ -384,7 +382,7 @@ test("steps stay light, respect reduced motion, pass AA checks and fit mobile", 
       await page
         .locator("body")
         .evaluate((el) => getComputedStyle(el).colorScheme),
-    ).toBe("light");
+    ).toBe("dark");
     expect(
       await page
         .locator("h1")
