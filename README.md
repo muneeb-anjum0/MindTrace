@@ -4,6 +4,28 @@ Compare local GGUF language models on the same questions and prompt variations. 
 
 ![MindTrace model and question selection](docs/screenshots/mindtrace-workspace.png)
 
+## What MindTrace helps you find out
+
+```mermaid
+flowchart TD
+    Input["Choose local models, a shared set of questions and optional prompt variations"]
+    Test["Run the experiment and save the exact prompts, settings, answers and scores"]
+
+    Input --> Test
+    Test --> Models["Compare models on matched questions"]
+    Test --> Prompts["Compare original and changed prompts"]
+    Test --> Evidence["Inspect individual answers and scoring outcomes"]
+
+    Models --> Choose["Choose a model for the kinds of questions you ask"]
+    Prompts --> Robust["Find wording changes that make answers less reliable"]
+    Evidence --> Diagnose["See whether a model was wrong, unclear or gave no final answer"]
+
+    classDef outcome fill:#44266c,stroke:#a979e1,color:#fff
+    class Choose,Robust,Diagnose outcome
+```
+
+Use it to make a model choice based on your own questions, check whether a prompt edit helps, or investigate a surprising score. The saved run gives you the evidence behind the comparison.
+
 ## Quick start
 
 Install [uv](https://docs.astral.sh/uv/) for Python dependency management, plus Node.js and npm for the dashboard. On Linux, from the repository root
