@@ -372,7 +372,7 @@ test("changed dataset imports require validation again", async ({ page }) => {
     page.getByRole("button", { name: "Import questions" }),
   ).toBeDisabled();
 });
-test("steps stay light, respect reduced motion, pass AA checks and fit mobile", async ({
+test("steps stay dark, respect reduced motion, pass AA checks and fit mobile", async ({
   page,
 }) => {
   await setup(page);
@@ -384,7 +384,7 @@ test("steps stay light, respect reduced motion, pass AA checks and fit mobile", 
       await page
         .locator("body")
         .evaluate((el) => getComputedStyle(el).colorScheme),
-    ).toBe("light");
+    ).toBe("dark");
     expect(
       await page
         .locator("h1")

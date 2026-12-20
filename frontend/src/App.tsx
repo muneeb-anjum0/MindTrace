@@ -162,6 +162,17 @@ export function App() {
                   ? "Choose questions"
                   : names[step]}
             </h1>
+            <p className="pixel-aside">
+              {
+                [
+                  "Pick your brain in a box. No actual brains required.",
+                  "Ask the big questions. Or just test its maths.",
+                  "A few knobs. Absolutely no rocket licence needed.",
+                  "Ready, set, overthink.",
+                  "The receipts are in. The models plead innocent.",
+                ][step]
+              }
+            </p>
           </div>
           {step === 0 && (
             <>
