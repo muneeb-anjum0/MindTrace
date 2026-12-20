@@ -1817,7 +1817,7 @@ td small {
 
 @font-face {
   font-family: Pixel;
-  src: url("/fonts/pixel.ttf") format("truetype");
+  src: url("/assets/fonts/pixel.ttf") format("truetype");
   font-display: swap;
 }
 :root {
