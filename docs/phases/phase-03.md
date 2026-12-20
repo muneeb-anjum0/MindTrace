@@ -1,3 +1,5 @@
+> Historical milestone. The current dashboard uses React and TypeScript.
+
 # Phase 3 — Application API and dashboard
 
 > This report describes the project at this phase. Its commands and measurements

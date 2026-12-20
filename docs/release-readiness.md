@@ -1,3 +1,5 @@
+> Historical release checklist for the original 0.1.0 preparation. Verification results below reflect the recorded milestone. Current checks run in GitHub Actions.
+
 # Release readiness: MindTrace 0.1.0
 
 ## Current documentation status

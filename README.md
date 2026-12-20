@@ -6,7 +6,7 @@ Compare local GGUF language models on the same questions and prompt variations. 
 
 ## Quick start
 
-Install [uv](https://docs.astral.sh/uv/), Node.js and npm. On Linux, from the repository root
+Install [uv](https://docs.astral.sh/uv/) for Python dependency management, plus Node.js and npm for the dashboard. On Linux, from the repository root
 
 ```bash
 uv sync --locked
