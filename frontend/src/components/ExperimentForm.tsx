@@ -77,6 +77,10 @@ export function ExperimentForm({
             />
           </label>
         </div>
+        <p className="field-hint">
+          The token limit includes reasoning. Thinking models may need 1024–2048
+          tokens to reach a final answer; larger limits take longer.
+        </p>
         <details className="advanced">
           <summary>
             Prompt variations{" "}

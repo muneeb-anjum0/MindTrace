@@ -327,7 +327,20 @@ export function Results({
                   </div>
                   <div>
                     <span className="caption">MODEL RESPONSE</span>
-                    <p>{t.response ?? "No response saved yet."}</p>
+                    <p>
+                      {t.response == null
+                        ? "No response saved yet."
+                        : t.response.trim()
+                          ? t.response
+                          : "The model returned no final answer."}
+                    </p>
+                    {t.response != null && !t.response.trim() && (
+                      <p className="field-hint">
+                        Reasoning models can spend the entire token budget
+                        thinking. Increase Answer length (tokens) in Settings
+                        for a new run. The saved result is unchanged.
+                      </p>
+                    )}
                   </div>
                 </div>
                 {t.error_message && (
