@@ -132,7 +132,7 @@ export function Pager({
   size: number;
   onChange: (offset: number) => void;
 }) {
-  if (!total) return null;
+  if (total <= size && offset === 0) return null;
   return (
     <div className="pager">
       <small>

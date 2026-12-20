@@ -34,6 +34,7 @@ export function App() {
   const client = useQueryClient();
   const [draft, setDraft] = useState(initial);
   const [approve, setApprove] = useState(false);
+  const [showRuns, setShowRuns] = useState(false);
   const [trash, setTrash] = useState(false);
   const [step, setStep] = useState(() =>
     new URLSearchParams(window.location.search).has("experiment") ? 4 : 0,
@@ -87,6 +88,7 @@ export function App() {
     },
   });
   function chooseRun(id: string) {
+    setShowRuns(false);
     setTrash(false);
     setSelected(id);
     setStep(4);
@@ -311,21 +313,35 @@ export function App() {
                 <Loading />
               ) : (
                 <>
-                  <RunHistory
-                    runs={history.data || []}
-                    selected={id}
-                    chooseRun={chooseRun}
-                    trash={trash}
-                    setTrash={setTrash}
-                    deleted={(deletedId) => {
-                      if (deletedId === id) {
-                        setSelected("");
-                        const url = new URL(window.location.href);
-                        url.searchParams.delete("experiment");
-                        window.history.replaceState(null, "", url);
-                      }
-                    }}
-                  />
+                  {id && (
+                    <button
+                      className="button secondary small history-switch"
+                      aria-expanded={showRuns}
+                      onClick={() => {
+                        setShowRuns(!showRuns);
+                        setTrash(false);
+                      }}
+                    >
+                      {showRuns ? "Close history" : "View past runs"}
+                    </button>
+                  )}
+                  {(showRuns || !id) && (
+                    <RunHistory
+                      runs={history.data || []}
+                      selected={id}
+                      chooseRun={chooseRun}
+                      trash={trash}
+                      setTrash={setTrash}
+                      deleted={(deletedId) => {
+                        if (deletedId === id) {
+                          setSelected("");
+                          const url = new URL(window.location.href);
+                          url.searchParams.delete("experiment");
+                          window.history.replaceState(null, "", url);
+                        }
+                      }}
+                    />
+                  )}
                   {!trash && id && (
                     <Results
                       key={id}
