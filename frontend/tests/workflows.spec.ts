@@ -145,7 +145,14 @@ async function setup(
         ],
         total: 1,
       };
-    else if (path.endsWith("/events")) payload = { items: [], total: 0 };
+    else if (path.endsWith("/events"))
+      payload = {
+        items: [
+          { event_type: "task.claimed", occurred_at: "2026-12-20T10:00:00Z" },
+          { event_type: "task.succeeded", occurred_at: "2026-12-20T10:01:00Z" },
+        ],
+        total: 2,
+      };
     else if (path.endsWith("/manifest"))
       payload = { note: "UI test fixture manifest" };
     else
@@ -288,10 +295,18 @@ test("results preserve ambiguity and unknown accuracy is not shown as zero", asy
   await expect(page.locator(".response .status")).toHaveText("Ambiguous");
   await page
     .locator(".result-section>summary")
-    .filter({ hasText: "Statistics" })
+    .filter({ hasText: "Model scores" })
     .click();
-  await expect(page.locator(".bar-pair")).toContainText("Not available");
-  await expect(page.locator(".bar-pair")).toContainText("100.0%");
+  await expect(page.locator(".score strong")).toHaveText("No answers scored");
+  await expect(page.locator(".score span")).toHaveText("1 unclear");
+  await page.getByText("Score details").click();
+  await expect(page.locator(".score")).toContainText("Not available");
+  await expect(page.locator(".score")).toContainText("100.0%");
+  await page.getByText("Run timeline").click();
+  await expect(page.locator(".activity-list li span")).toHaveText([
+    "Response saved",
+    "Worker picked up a question",
+  ]);
 });
 test("pause failures are visible and cancellation needs an explicit choice", async ({
   page,
@@ -412,9 +427,9 @@ test("steps stay dark, respect reduced motion, pass AA checks and fit mobile", a
   await page.locator(".response>summary").click();
   await page
     .locator(".result-section>summary")
-    .filter({ hasText: "Statistics" })
+    .filter({ hasText: "Model scores" })
     .click();
-  await expect(page.locator(".bar-pair")).toBeVisible();
+  await expect(page.locator(".score")).toBeVisible();
   await audit();
 });
 
@@ -539,6 +554,7 @@ test("live progress fetches the final answer without a manual refresh", async ({
   await expect(progress).toHaveAttribute("aria-valuenow", "0");
   await expect(page.getByText("No answers in this view")).toBeVisible();
   done = true;
-  await expect(progress).toHaveAttribute("aria-valuenow", "1");
+  await expect(progress).toHaveCount(0);
+  await expect(page.getByText(/1 of 1 tasks finished/)).toBeVisible();
   await expect(page.locator(".response>summary")).toBeVisible();
 });

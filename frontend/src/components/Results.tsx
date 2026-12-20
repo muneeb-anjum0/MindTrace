@@ -20,6 +20,23 @@ import {
   Status,
   terminal,
 } from "./ui";
+const eventLabels: Record<string, string> = {
+  "experiment.validated": "Settings checked",
+  "experiment.queued": "Run added to the queue",
+  "experiment.paused": "Run paused",
+  "experiment.pause_requested": "Pause requested",
+  "experiment.cancel_requested": "Cancellation requested",
+  "experiment.resumed": "Run resumed",
+  "experiment.time_budget_exceeded": "Time limit reached",
+  "experiment.completed": "Run finished",
+  "worker.capacity": "Worker checked how many tasks it can run",
+  "task.claimed": "Worker picked up a question",
+  "task.running": "Model started answering",
+  "task.succeeded": "Response saved",
+  "task.failed": "Response failed",
+  "task.cancelled": "Question cancelled",
+};
+
 export function Results({
   id,
   models,
@@ -133,7 +150,9 @@ export function Results({
         <div>
           <h3>{run.name}</h3>
           <small>
-            {date(run.created_at)} · {run.planned_tasks} planned responses
+            {date(run.created_at)} ·{" "}
+            {Math.round(run.progress * run.planned_tasks)} of{" "}
+            {run.planned_tasks} tasks finished
           </small>
         </div>
         <Status state={run.state} />
@@ -145,33 +164,32 @@ export function Results({
           Refresh
         </button>
       </div>
-      <div className="run-progress">
-        <div
-          className="pixel-track"
-          role="progressbar"
-          aria-label="Experiment progress"
-          aria-valuemin={0}
-          aria-valuemax={run.planned_tasks}
-          aria-valuenow={Math.round(run.progress * run.planned_tasks)}
-        >
+      {!terminal(run.state) && (
+        <div className="run-progress">
           <div
-            className="pixel-fill"
-            style={{ width: run.progress * 100 + "%" }}
-          />
+            className="pixel-track"
+            role="progressbar"
+            aria-label="Experiment progress"
+            aria-valuemin={0}
+            aria-valuemax={run.planned_tasks}
+            aria-valuenow={Math.round(run.progress * run.planned_tasks)}
+          >
+            <div
+              className="pixel-fill"
+              style={{ width: run.progress * 100 + "%" }}
+            />
+          </div>
+          <strong aria-live="polite">{Math.floor(run.progress * 100)}%</strong>
         </div>
-        <strong aria-live="polite">
-          {Math.round(run.progress * 100)}% ·{" "}
-          {Math.round(run.progress * run.planned_tasks)} of {run.planned_tasks}{" "}
-          finished
-        </strong>
-      </div>
+      )}
       <div className="run-state-row">
         <div className="state-counts">
-          {Object.entries(run.task_states).map(([state, count]) => (
-            <span key={state}>
-              {human(state)} <strong>{count}</strong>
-            </span>
-          ))}
+          {run.state !== "completed" &&
+            Object.entries(run.task_states).map(([state, count]) => (
+              <span key={state}>
+                {human(state)} <strong>{count}</strong>
+              </span>
+            ))}
         </div>
         <div className="actions">
           {["queued", "running"].includes(run.state) && (
@@ -389,10 +407,10 @@ export function Results({
         className="result-section"
         onToggle={(e) => setAnalysisOpen(e.currentTarget.open)}
       >
-        <summary>Statistics</summary>
+        <summary>Model scores</summary>
         <p className="field-hint">
-          Accuracy excludes non-binary answers. Read coverage alongside it;
-          small samples are unreliable.
+          Only clear right or wrong answers count toward accuracy. A few answers
+          can’t establish a trend.
         </p>
         <ErrorNotice error={stats.error} retry={() => void stats.refetch()} />
         {stats.isPending ? (
@@ -412,36 +430,40 @@ export function Results({
                           {!g.meaning_preserving && " · Changes meaning"}
                         </small>
                       </div>
-                      <div className="bar-pair">
-                        <div>
-                          <span>Accuracy</span>
-                          <meter
-                            min={0}
-                            max={1}
-                            value={g.accuracy ?? 0}
-                            aria-label={`Accuracy for ${key}`}
-                          />
-                          <strong>{pct(g.accuracy)}</strong>
-                        </div>
-                        <div>
-                          <span>Coverage</span>
-                          <meter
-                            min={0}
-                            max={1}
-                            value={g.coverage ?? 0}
-                            aria-label={`Coverage for ${key}`}
-                          />
-                          <strong>{pct(g.coverage)}</strong>
-                        </div>
-                        <small>
-                          95% interval:{" "}
-                          {g.accuracy_ci_lower == null ||
-                          g.accuracy_ci_upper == null
-                            ? "Not available"
-                            : `${pct(g.accuracy_ci_lower)}–${pct(g.accuracy_ci_upper)}`}{" "}
-                          · {g.evaluated}/{g.planned} evaluated · {g.correct}{" "}
-                          correct · {g.incorrect} incorrect · {g.errors} errors
-                        </small>
+                      <div className="score">
+                        <strong>
+                          {g.correct + g.incorrect
+                            ? `${g.correct} of ${g.correct + g.incorrect} scored answers correct`
+                            : "No answers scored"}
+                        </strong>
+                        {g.ambiguous > 0 && <span>{g.ambiguous} unclear</span>}
+                        {g.unparseable > 0 && (
+                          <span>{g.unparseable} with no readable answer</span>
+                        )}
+                        {g.unsupported > 0 && (
+                          <span>{g.unsupported} unsupported</span>
+                        )}
+                        {g.errors > 0 && <span>Errors · {g.errors}</span>}
+                        <details>
+                          <summary>Score details</summary>
+                          <p>
+                            {g.correct} correct · {g.incorrect} incorrect
+                          </p>
+                          <p>Accuracy · {pct(g.accuracy)}</p>
+                          <p>
+                            Coverage · {g.evaluated} of {g.planned} checked (
+                            {pct(g.coverage)}), including answers without a
+                            score.
+                          </p>
+                          {g.accuracy_ci_lower != null &&
+                            g.accuracy_ci_upper != null && (
+                              <p>
+                                95% confidence interval ·{" "}
+                                {pct(g.accuracy_ci_lower)}–
+                                {pct(g.accuracy_ci_upper)}
+                              </p>
+                            )}
+                        </details>
                       </div>
                     </div>
                   );
@@ -450,56 +472,53 @@ export function Results({
               {!Object.keys(stats.data.groups).length && (
                 <p>No evaluated results yet.</p>
               )}
-              <h3 className="comparison-title">Matched model comparisons</h3>
-              {!stats.data.model_comparisons.length ? (
-                <p className="field-hint">
-                  No matched model comparison. This needs compatible
-                  observations from at least two models.
-                </p>
-              ) : (
-                <div className="table-wrap">
-                  <table>
-                    <thead>
-                      <tr>
-                        <th>Models / variation</th>
-                        <th>Matched questions</th>
-                        <th>Accuracy A / B</th>
-                        <th>B − A</th>
-                        <th>Adjusted p-value</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {stats.data.model_comparisons.map((c, i) => (
-                        <tr key={i}>
-                          <td>
-                            {modelName(c.model_a)} / {modelName(c.model_b)}
-                            <small>
-                              {human(c.category)} · {human(c.strategy)}
-                            </small>
-                          </td>
-                          <td>
-                            {c.matched_cases}
-                            <small>{c.matched_pairs} pairs</small>
-                          </td>
-                          <td>
-                            {pct(c.model_a_accuracy)} /{" "}
-                            {pct(c.model_b_accuracy)}
-                          </td>
-                          <td>
-                            {c.accuracy_delta == null
-                              ? "Not available"
-                              : `${(c.accuracy_delta * 100).toFixed(1)} pp`}
-                          </td>
-                          <td>
-                            {c.holm_adjusted_p_value == null
-                              ? "Not available"
-                              : c.holm_adjusted_p_value.toFixed(4)}
-                          </td>
+              {stats.data.model_comparisons.length > 0 && (
+                <details className="advanced">
+                  <summary>Compare models on shared questions</summary>
+                  <div className="table-wrap">
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>Models / variation</th>
+                          <th>Matched questions</th>
+                          <th>Accuracy A / B</th>
+                          <th>B − A</th>
+                          <th>Adjusted p-value</th>
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                      </thead>
+                      <tbody>
+                        {stats.data.model_comparisons.map((c, i) => (
+                          <tr key={i}>
+                            <td>
+                              {modelName(c.model_a)} / {modelName(c.model_b)}
+                              <small>
+                                {human(c.category)} · {human(c.strategy)}
+                              </small>
+                            </td>
+                            <td>
+                              {c.matched_cases}
+                              <small>{c.matched_pairs} pairs</small>
+                            </td>
+                            <td>
+                              {pct(c.model_a_accuracy)} /{" "}
+                              {pct(c.model_b_accuracy)}
+                            </td>
+                            <td>
+                              {c.accuracy_delta == null
+                                ? "Not available"
+                                : `${(c.accuracy_delta * 100).toFixed(1)} pp`}
+                            </td>
+                            <td>
+                              {c.holm_adjusted_p_value == null
+                                ? "Not available"
+                                : c.holm_adjusted_p_value.toFixed(4)}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </details>
               )}
               <details className="advanced">
                 <summary>Full statistics and prompt comparisons</summary>
@@ -581,19 +600,33 @@ export function Results({
         className="result-section"
         onToggle={(e) => setActivityOpen(e.currentTarget.open)}
       >
-        <summary>Activity</summary>
+        <summary>Run timeline</summary>
         <ErrorNotice error={events.error} />
         {events.isPending ? (
           <Loading />
         ) : events.data?.items.length ? (
-          <ol className="activity-list">
-            {events.data.items.map((e, i) => (
-              <li key={i}>
-                <span>{human(e.event_type)}</span>
-                <small>{date(e.occurred_at)}</small>
-              </li>
-            ))}
-          </ol>
+          <>
+            <p className="field-hint">
+              Newest first · Showing {events.data.items.length} of{" "}
+              {events.data.total} events
+            </p>
+            <ol className="activity-list">
+              {[...events.data.items]
+                .sort(
+                  (a, b) =>
+                    Date.parse(b.occurred_at) - Date.parse(a.occurred_at),
+                )
+                .map((e, i) => (
+                  <li key={i}>
+                    <span>
+                      {eventLabels[e.event_type] ??
+                        human(e.event_type.replaceAll(".", " "))}
+                    </span>
+                    <small>{date(e.occurred_at)}</small>
+                  </li>
+                ))}
+            </ol>
+          </>
         ) : (
           <p className="field-hint">No events recorded yet.</p>
         )}

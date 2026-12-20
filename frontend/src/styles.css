@@ -1131,52 +1131,27 @@ progress::-moz-progress-bar {
   display: block;
   margin-top: 7px;
 }
-.bar-pair > div {
-  display: grid;
-  grid-template-columns: 60px 1fr 90px;
+.score {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  font-size: 13px;
   align-items: center;
-  gap: 11px;
-  font-size: 11px;
-  margin-bottom: 9px;
 }
-.bar-pair strong {
-  font-size: 11px;
-  font-weight: 500;
+.score strong {
+  color: #f3e4ff;
 }
-.bar-pair small {
-  display: block;
-  font-size: 11px;
-  line-height: 1.9;
+.score span {
+  color: #ffca92;
 }
-.bar-pair meter {
+.score details {
   width: 100%;
-  height: 9px;
-  border: 0;
-  appearance: none;
-  background: #121019;
-  border-radius: 3px;
+  font-size: 12px;
+  color: #d8b5fa;
 }
-.bar-pair meter::-webkit-meter-bar {
-  background: #121019;
-  border: 0;
-  border-radius: 3px;
-}
-.bar-pair meter::-webkit-meter-optimum-value {
-  background: #f6faf7;
-  border-radius: 3px;
-}
-.bar-pair > div:nth-child(2) meter::-webkit-meter-optimum-value {
-  background: #46364e;
-}
-.bar-pair meter::-moz-meter-bar {
-  background: #f6faf7;
-  border-radius: 3px;
-}
-.bar-pair > div:nth-child(2) meter::-moz-meter-bar {
-  background: #46364e;
-}
-.comparison-title {
-  margin-top: 25px;
+.score summary {
+  cursor: pointer;
+  width: fit-content;
 }
 .table-wrap {
   overflow: auto;
@@ -1424,10 +1399,6 @@ td small {
   .analysis-row {
     grid-template-columns: 1fr;
     gap: 15px;
-  }
-  .bar-pair > div {
-    grid-template-columns: 53px 1fr 85px;
-    gap: 8px;
   }
   .result-section > summary {
     font-size: 13px;
@@ -2078,28 +2049,36 @@ select,
     monospace;
 }
 .pixel-track {
-  background: #24182f;
+  background: #372447;
   flex: 1;
   width: 100%;
-  min-height: 20px;
-  border: 2px solid #674382;
-  position: relative;
-  overflow: hidden;
+  height: 6px;
 }
 .pixel-fill {
-  height: 16px;
-  background: linear-gradient(90deg, #974dff, #ff5476);
-  transition: width 0.35s steps(8);
+  height: 100%;
+  background: #b477ff;
+  transition: width 0.25s ease-out;
+  position: relative;
 }
-.pixel-track:after {
+.pixel-fill::after {
   content: "";
   position: absolute;
-  inset: 0;
-  background: repeating-linear-gradient(
-    90deg,
-    transparent 0 12px,
-    #100d17 12px 15px
-  );
+  right: -4px;
+  top: -2px;
+  width: 8px;
+  height: 10px;
+  background: #ff5579;
+}
+.activity-list li::before {
+  content: "";
+  background: #bc86ff;
+  width: 7px;
+  height: 7px;
+  flex: none;
+  margin-top: 5px;
+}
+.activity-list small {
+  margin-left: auto;
 }
 .capacity {
   font-size: 12px;
