@@ -1,7 +1,7 @@
 :root {
   font-family: "Courier New", monospace;
   color: #f3e9f7;
-  background: #201525;
+  background: #000000;
   font-synthesis: none;
   -webkit-font-smoothing: antialiased;
   color-scheme: dark;
@@ -1828,8 +1828,7 @@ td small {
   --line: #46334f;
 }
 body {
-  background-image: radial-gradient(#51315e 1px, transparent 1px);
-  background-size: 16px 16px;
+  background: #000000;
 }
 .brand,
 h1,
