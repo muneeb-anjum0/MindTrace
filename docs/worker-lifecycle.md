@@ -2,7 +2,7 @@
 
 Start the worker with `uv run mindtrace worker start`. It polls queued, running,
 pausing and cancelling experiments, then claims tasks through SQLite. A single
-worker lease keeps inference to one task at a time. The API queues work; the
+worker lease protects ownership while adaptive slots execute tasks concurrently. The API queues work; the
 worker runs it.
 
 ```mermaid

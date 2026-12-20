@@ -1,13 +1,13 @@
 # Architecture
 
-MindTrace runs locally as an API, a worker and a Streamlit dashboard. They
+MindTrace runs locally as an API, a worker and a React dashboard. They
 share one Python package. The domain code defines the state rules without
-importing FastAPI, SQLAlchemy, Streamlit or llama.cpp.
+importing FastAPI, SQLAlchemy, React or llama.cpp.
 
 ```mermaid
 flowchart TD
   CLI[CLI] --> Application[Application services]
-  Dashboard[Streamlit dashboard] --> API[FastAPI JSON API]
+  Dashboard[React dashboard] --> API[FastAPI JSON API]
   API --> Application
   Application --> Discovery[Model discovery service]
   Application --> Experiments[Experiment service]
@@ -17,7 +17,7 @@ flowchart TD
   Experiments --> Dataset[Versioned JSONL datasets]
   Experiments --> Queue[Transactional task queue]
   Queue --> DB[(SQLite)]
-  Worker[Sequential experiment worker] --> Queue
+  Worker[Adaptive experiment worker] --> Queue
   CLI --> Worker
   Worker --> Evaluators[Evaluation registry]
   Worker --> Runtime[llama.cpp adapter]
@@ -37,7 +37,7 @@ flowchart TD
 
 Before a run starts, the planner validates the specification and saves the dataset, model fingerprints, prompts, seeds and task schedule. It checks the inference and time budgets at this point. Task identities are deterministic within a plan; stored execution IDs also include the experiment identity so replay creates a separate run.
 
-The worker claims one task at a time through a SQLite transaction. It closes the write transaction before inference, then saves the response before evaluation. If evaluation fails and can be retried, the worker uses that saved response. Exact prompts, execution order, generation settings and methodology versions stay attached to the run.
+The worker claims tasks transactionally and runs them with a resource-limited number of inference slots. It closes the write transaction before inference, then saves the response before evaluation. If evaluation fails and can be retried, the worker uses that saved response. Exact prompts, execution order, generation settings and methodology versions stay attached to the run.
 
 Startup checks the Alembic revision and asks for a migration if the database is missing or outdated. Reusing a llama.cpp server requires `/props` to confirm the requested model path.
 
@@ -55,9 +55,9 @@ dashboard code translate these operations into user-facing workflows.
 
 The API never performs experiment inference inline. It validates and persists
 work; the worker claims it separately. SQLite is sufficient for this supported
-single-user workload and avoids another local service. Only one worker can hold the inference lease; distributed execution is not supported.
+single-user workload and avoids another local service. A worker holds the inference lease and can use multiple inference slots. Distributed execution is not supported.
 
-Streamlit keeps research forms and result inspection in Python, but its widget
+React renders the guided workflow in the browser. Its API client
 behavior and canvas-based tables limit layout customization. FastAPI gives the
 UI a typed HTTP boundary. SQLAlchemy provides repository queries; Alembic is
 the only schema-upgrade mechanism. NumPy/SciPy handle the implemented

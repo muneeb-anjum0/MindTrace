@@ -4,7 +4,7 @@
 
 MindTrace is built for one user on one machine. The API has no authentication, so keep it, the dashboard and llama.cpp on localhost. Only use trusted GGUF files and native binaries.
 
-SQLite's worker lease allows one inference task at a time. The worker runs in the foreground; there is no service installer or process supervisor. The dashboard needs an explicit refresh to show new results, and Streamlit controls the native widgets, toolbar and canvas-based tables.
+A single worker manages a resource-limited pool of inference slots. The worker runs in the foreground and can be managed by the local launcher. The React dashboard polls active runs for updates.
 
 ## Models and hardware
 

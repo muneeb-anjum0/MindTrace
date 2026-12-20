@@ -1,35 +1,56 @@
 # MindTrace
 
-MindTrace runs local language-model experiments. Give it a dataset, choose GGUF models and prompt variations, then compare the answers. It saves the prompts, settings and results so you can check what happened or run the experiment again.
+Compare local GGUF language models on the same questions and prompt variations. MindTrace saves settings, responses and scores for each run.
 
-It uses Python, FastAPI, Streamlit, SQLite and llama.cpp. Inference runs on CPU or a compatible CUDA setup.
+![MindTrace model and question selection](docs/screenshots/mindtrace-workspace.png)
 
-## [Getting started](docs/README.md#installation-and-configuration)
+## Quick start
 
-Install the dependencies, configure your model directory and llama.cpp server, and start the app. The guide includes a [first experiment](docs/README.md#quick-start-experiment) using either the dashboard or CLI.
+Install [uv](https://docs.astral.sh/uv/), Node.js and npm. On Linux, from the repository root
 
-## [Dashboard](docs/api-and-dashboard.md#research-desk-navigation-and-appearance)
+```bash
+uv sync --locked
+npm ci --prefix frontend && npm run build --prefix frontend
+cp -n .env.example .env
+```
 
-Discover models, browse datasets, build experiments and inspect responses across eight pages. The [gallery](docs/dashboard-screenshots.md) still shows the older dashboard; screenshots of the light theme have not been added yet.
+Set `MINDTRACE_MODEL_DIRS` in `.env` to your GGUF directory and configure `MINDTRACE_LLAMA_SERVER_BINARY` to your llama.cpp server executable. Then start everything
 
-## [How it works](docs/architecture.md)
+```bash
+uv run python scripts/start-local.py
+```
 
-The API saves the experiment plan in SQLite. A separate worker runs one task at a time, saves the model's response, then evaluates it. Saved responses can be reused if evaluation needs to be retried.
+Open http://127.0.0.1:8501. Select models and questions, review the settings, and start a run. The launcher applies migrations and starts the API, worker and dashboard. Real inference requires a compatible llama.cpp runtime and local model files.
 
-Read about the [execution pipeline](docs/README.md#end-to-end-execution), [database](docs/data-model.md), [worker recovery](docs/worker-lifecycle.md) or [llama.cpp adapter](docs/inference-runtime.md).
+## What you get
 
-## [Results and evaluation](docs/statistical-methodology.md)
+| Example question | Expected answer |
+| --- | --- |
+| What is the chemical formula for water? | H2O |
+| Which planet is called the Red Planet? | Mars |
 
-A completed task can still have a wrong or ambiguous answer. The methodology guide explains what counts toward accuracy, how comparisons are matched and where the statistics fall short. [Benchmarks](docs/benchmarks.md) record the CPU and CUDA measurements and the machine used.
+The included `datasets/seed/core-v1.jsonl` provides starter questions. Compare results by model and inspect individual answers in Results. Accuracy excludes answers that cannot be scored clearly.
 
-## [Developer guide](docs/README.md)
+## How it works
 
-Setup, CLI examples, project structure and tests. For HTTP endpoints, see the [API guide](docs/api-and-dashboard.md#endpoint-groups) or `/api/v1/docs` on the running API.
+```mermaid
+flowchart LR
+  UI[React dashboard / CLI] --> API[FastAPI / application]
+  API --> DB[(SQLite queue and results)]
+  Worker[Worker with adaptive concurrency] <--> DB
+  Worker --> Runtime[llama.cpp]
+```
 
-The portable suite passes 193 tests, with 3 optional model tests skipped and 79.59% coverage. [Release checks](docs/release-readiness.md), [security notes](docs/security.md), [known limitations](docs/known-limitations.md) and the [changelog](CHANGELOG.md) have the details.
+Python handles planning, evaluation and durable execution. React and TypeScript provide the dashboard. SQLite stores runs and Alembic manages schema changes. Worker concurrency depends on available resources and runtime constraints.
 
-## Project status
+## More
 
-MindTrace is intended for one user on Linux, with trusted local models. Keep the services on localhost: the API has no login or authentication.
+- [Setup and CLI](docs/README.md)
+- [Scoring methodology](docs/statistical-methodology.md)
+- [Benchmarks and hardware](docs/benchmarks.md)
+- [Architecture and recovery](docs/architecture.md)
+- [API and dashboard](docs/api-and-dashboard.md)
 
-Licensed under [GNU GPL v3.0](LICENSE) (GPL-3.0-only).
+Keep services on loopback and use trusted model files. The local API has no authentication.
+
+Licensed under [GPL-3.0-only](LICENSE).

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Refresh the README and dashboard screenshot for the React interface.
+- Simplify model scores and run timelines, and update live progress styling.
+- Document adaptive inference concurrency and update repository topics.
+
 ## 0.1.0 — release preparation (unpublished)
 
 - Prepare release documentation and integrate seven existing dashboard captures.

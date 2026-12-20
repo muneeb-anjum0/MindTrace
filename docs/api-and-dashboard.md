@@ -1,7 +1,7 @@
 # API and dashboard
 
 The FastAPI service runs at `127.0.0.1:8000`, with interactive API docs at
-`/api/v1/docs`. The Streamlit dashboard runs at `127.0.0.1:8501`. It calls the
+`/api/v1/docs`. The React dashboard runs at `127.0.0.1:8501` by default. It calls the
 API for data and actions; it does not open the database or model files.
 
 After configuring `.env`, run `uv run python scripts/start-local.py` to migrate
@@ -15,8 +15,7 @@ uv run mindtrace worker start
 uv run mindtrace dashboard
 ```
 
-The dashboard API base URL defaults to `http://127.0.0.1:8000` and can be
-overridden with `MINDTRACE_API_URL`. The dashboard supports model discovery,
+The dashboard uses the same origin for its API requests. The dashboard supports model discovery,
 dataset JSONL validation/import, experiment planning and approval, idempotent
 submission, lifecycle controls, result/statistics inspection and JSON, CSV or
 Markdown downloads.
@@ -47,30 +46,6 @@ The API is a single-user local service without authentication. Keep the
 loopback bind; Host validation rejects non-loopback names. See
 [worker lifecycle](worker-lifecycle.md) for lease and recovery guarantees.
 
-## Research desk navigation and appearance
+## Dashboard workflow
 
-The dashboard has eight workspaces: Overview, Model Lab, Dataset Explorer,
-Experiment Studio, Live Runs, Analysis, Response Explorer, and Exports & Replay.
-Registry and dataset summaries appear only where they support the task.
-Analysis uses light Plotly charts, with raw statistics retained in an advanced
-expander. Response Explorer shows full prompts and responses in text panels.
-Refresh is explicit, and lifecycle controls reflect the current API state.
-
-Streamlit's native light theme is configured in `.streamlit/config.toml`.
-The `mindtrace dashboard` launcher passes the same theme settings explicitly
-so installed wheels and launches from another directory also default to light,
-including when the operating system prefers dark appearance. Streamlit handles the widget colors and interaction states. Custom CSS adds
-the header, halftone pattern and borders, with contrast fixes for multiselect
-chips and disabled buttons. Plotly charts use an explicit light template.
-
-Visual acceptance on 2026-12-13 used an isolated synthetic experiment, the real
-API and dashboard on dedicated ports, and browser captures of all eight pages.
-The browser reported a dark system preference while computed app colors stayed
-at `#FAF9F6` and `#171717`. Desktop checks used 1280×720 and 1440×900 viewports.
-Dropdowns, multiselects, disabled lifecycle controls, tables, charts, code/JSON,
-expanders, validation errors and export controls were inspected. This is a
-focused acceptance check, not a formal accessibility certification. Streamlit
-still supplies native widget spacing, toolbar, menus and canvas-based tables.
-The [screenshot gallery](dashboard-screenshots.md) records which captures are
-historical. Current light-theme capture export to repository files remains
-outstanding; the old dark images are not the current dashboard design.
+Use New test to select models and questions, adjust run settings and review the submission. Results lists saved runs and shows progress, individual answers, model scores and the run timeline.
